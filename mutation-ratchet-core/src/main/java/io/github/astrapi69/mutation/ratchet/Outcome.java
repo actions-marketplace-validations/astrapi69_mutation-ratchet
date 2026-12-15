@@ -33,11 +33,16 @@ public enum Outcome
 
 	/**
 	 * The call did its work: for a check, the detected mutants of the report are the lines of the
-	 * baseline file; for an update, the file is written
+	 * baseline file, or, with {@link Strictness#LENIENT}, differ from them only in mutants gone
+	 * from the report or new and detected; for an update, the file is written
 	 */
 	OK(0),
 
-	/** A check found that the detected mutants of the report are not the lines of the file */
+	/**
+	 * A check found a difference that fails it: with {@link Strictness#STRICT} any difference
+	 * between the detected mutants of the report and the lines of the file, with
+	 * {@link Strictness#LENIENT} a mutant that is no longer detected
+	 */
 	DIFFERENT(1),
 
 	/**

@@ -104,15 +104,14 @@ def check(report, path, strictness="strict"):
     if not (lost or gone or new):
         print("ratchet: the detected mutants of the report are the lines of %s" % name)
         return 0
-    regression = bool(lost)
-    if strictness == "lenient" and not regression:
-        print("ratchet: the detected mutants of the report are the lines of %s" % name)
-        return 0
+    counts = "%d no longer detected, %d gone from the report, %d new and detected" % (len(lost), len(gone), len(new))
     if strictness == "lenient":
-        print("ratchet: %d regression(s) (no longer detected), %d deletion(s) (gone from the report), %d new(s) (detected, not in the file)" % (len(lost), len(gone), len(new)))
+        print("ratchet: lenient: %s; only no longer detected fails the check" % counts)
     else:
-        print("ratchet: %d no longer detected, %d gone from the report, %d new and detected" % (len(lost), len(gone), len(new)))
+        print("ratchet: %s" % counts)
     print("ratchet: if this is the intended state, rewrite the file and commit it: %s" % (REWRITE % path))
+    if strictness == "lenient" and not lost:
+        return 0
     return 1
 
 
