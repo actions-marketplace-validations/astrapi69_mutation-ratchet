@@ -55,17 +55,17 @@ Three steps to make every change to the detected mutants visible in a pull reque
      run: mvn -B test-compile org.pitest:pitest-maven:mutationCoverage -DoutputFormats=HTML,XML
 
    - name: Mutation ratchet
-     uses: astrapi69/mutation-ratchet@160f1a93bbfe3c6b902c61f2b29e50ae9241e9d7 # v1.1.0
+     uses: astrapi69/mutation-ratchet@3268438a9fc32d1a34a9ac7cbfd99b8d57f298d6 # v1.2.1
      with:
        report: target/pit-reports/mutations.xml
        baseline: mutation-baseline.txt
    ```
 
-   Or with the Maven plugin, the Gradle plugin, or the script — each reads the same baseline file and writes the same
+   Or with the Maven plugin, the Gradle plugin, or the script: each reads the same baseline file and writes the same
    lines.
 
-3. **Update the baseline intentionally.** When `check` finds a difference and it is the intended state — a test was
-   weakened, code was deleted, or new code was added — run `update` and commit the rewritten file:
+3. **Update the baseline intentionally.** When `check` finds a difference and it is the intended state (a test was
+   weakened, code was deleted, or new code was added), run `update` and commit the rewritten file:
 
    ```sh
    mvn mutation-ratchet:update
@@ -101,7 +101,7 @@ the output format XML, then the action:
   run: mvn -B test-compile org.pitest:pitest-maven:mutationCoverage -DoutputFormats=HTML,XML
 
 - name: Mutation ratchet
-  uses: astrapi69/mutation-ratchet@160f1a93bbfe3c6b902c61f2b29e50ae9241e9d7 # v1.1.0
+  uses: astrapi69/mutation-ratchet@3268438a9fc32d1a34a9ac7cbfd99b8d57f298d6 # v1.2.1
   with:
     report: target/pit-reports/mutations.xml
     baseline: mutation-baseline.txt
@@ -142,7 +142,7 @@ From version 1.1.0, on Maven Central. Name the plugin in the POM:
 <plugin>
   <groupId>io.github.astrapi69</groupId>
   <artifactId>mutation-ratchet-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.1</version>
 </plugin>
 ```
 
@@ -162,7 +162,7 @@ mvn -B mutation-ratchet:check
 | --- | --- | --- |
 | `report` | `mutationRatchet.report` | `${project.build.directory}/pit-reports/mutations.xml` |
 | `baseline` | `mutationRatchet.baseline` | `${project.basedir}/mutation-baseline.txt` |
-| `strictness` | `mutationRatchet.strictness` | `strict` — `strict` fails on every difference; `lenient` fails only on a mutant that is no longer detected |
+| `strictness` | `mutationRatchet.strictness` | `strict`: `strict` fails on every difference; `lenient` fails only on a mutant that is no longer detected |
 
 The default of `report` is where `pitest-maven` 1.30.2 writes it when its `reportsDirectory` is not set and its
 `timestampedReports` is left at false.
@@ -221,7 +221,7 @@ Every module that names the plugin has its own `report` and `baseline`:
 <plugin>
   <groupId>io.github.astrapi69</groupId>
   <artifactId>mutation-ratchet-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.1</version>
   <configuration>
     <report>target/pit-reports/mutations.xml</report>
     <baseline>mutation-baseline.txt</baseline>
@@ -234,7 +234,7 @@ Every module that names the plugin has its own `report` and `baseline`:
 <plugin>
   <groupId>io.github.astrapi69</groupId>
   <artifactId>mutation-ratchet-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.1</version>
   <configuration>
     <report>custom-pit/mutations.xml</report>
     <baseline>config/ratchet/detected-mutants.txt</baseline>
@@ -255,7 +255,7 @@ place:
 plugins {
     id 'java'
     id 'info.solidsoft.pitest' version '1.19.0'
-    id 'io.github.astrapi69.mutation-ratchet' version '1.1.0'
+    id 'io.github.astrapi69.mutation-ratchet' version '1.2.1'
 }
 
 pitest {
@@ -307,7 +307,7 @@ include 'lib'
 
 app/build.gradle
 plugins {
-    id 'io.github.astrapi69.mutation-ratchet' version '1.1.0'
+    id 'io.github.astrapi69.mutation-ratchet' version '1.2.1'
 }
 mutationRatchet {
     report = layout.projectDirectory.file('pit/mutations.xml')
@@ -316,7 +316,7 @@ mutationRatchet {
 
 lib/build.gradle
 plugins {
-    id 'io.github.astrapi69.mutation-ratchet' version '1.1.0'
+    id 'io.github.astrapi69.mutation-ratchet' version '1.2.1'
 }
 mutationRatchet {
     report = layout.projectDirectory.file('custom-pit/mutations.xml')
@@ -359,7 +359,7 @@ empty lines are ignored.
 `update` writes the file grouped by class: a comment line naming the class, then the mutants of that class, each sorted
 by `class`, `method`, `mutator` and `description`. Running `update` twice on the same report produces byte-identical
 output, so `update` diffs stay quiet. `check` reads the file as a flat list: comment lines and empty lines are ignored,
-and the order of the lines does not matter. Existing baseline files therefore keep working without any change — an
+and the order of the lines does not matter. Existing baseline files therefore keep working without any change: an
 unsorted legacy file passes `check` against a matching report as long as the detected mutant multiset is unchanged.
 
 ```text
@@ -451,9 +451,10 @@ v1.1.0 is reproducible only in part (run 48812303723, 2026-12-11):
   language of the build (`de_DE.UTF-8` in the second), and the 3 module files, which record the size and checksums of
   those javadoc jars.
 
-Since #38 the build sets the javadoc's language. The two builds of `develop` agree in 16 of 16 files (run
-48812308522, the head of #39 merged into `develop`), so 1.2.1 is the first published release that can be reproducible
-in both environments (1.2.0 was tagged but never published).
+Since #38 the build sets the javadoc's language. v1.2.1 is reproducible in full (run 49550297256, 2026-12-15): the
+two builds agree in 16 of 16 files, and the first build equals what Maven Central serves in all 10 files of the core
+and the Maven plugin, and what the Gradle Plugin Portal serves in the 5 files of the Gradle plugin and its marker POM,
+compared by the coordinates it declares. 1.2.0 was tagged but never published.
 
 ## License
 
