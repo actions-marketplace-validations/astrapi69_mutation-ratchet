@@ -38,7 +38,10 @@ name: Publish
 # One target by hand besides:
 #   snapshot   the core and the Maven plugin to the snapshot repository of Maven Central, on
 #              develop with a -SNAPSHOT version. It rehearses the signing and the upload without a
-#              release: run it after any change to this file, before a tag depends on it.
+#              release: run it after any change to this file, before a tag depends on it. It runs
+#              neither the gate nor the job release; started with the target release on develop,
+#              the gate fails on the -SNAPSHOT version and the release is skipped, which shows the
+#              gate holding the release without publishing anything.
 #
 # No job runs in an environment. Up to 1.2.1 the jobs that send ran in the environment
 # "publishing" and waited for an approval, a second click after the go the tag already is. The

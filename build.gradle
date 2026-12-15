@@ -26,8 +26,8 @@ nmcpAggregation {
         username = System.getenv('CENTRAL_PORTAL_TOKEN_USERNAME') ?: ''
         password = System.getenv('CENTRAL_PORTAL_TOKEN_PASSWORD') ?: ''
         // uploaded, validated and then published by the Central Portal on its own: the release is
-        // the maintainer's tag and his one approval of the publishing workflow (publish.yml); the
-        // task waits for the validation, up to 30 minutes, and then until the deployment is
+        // the tag, pushed on the maintainer's go, which starts the publishing workflow (publish.yml);
+        // the task waits for the validation, up to 30 minutes, and then until the deployment is
         // PUBLISHED, up to 60 (nmcp 1.6.2 waits 10 minutes for the validation by default, and not at
         // all for the publishing)
         publishingType = 'AUTOMATIC'

@@ -417,15 +417,19 @@ Work goes into `develop`; `main` takes releases only. A release takes three step
    merge commit on `main` gets the tag `vX.Y.Z`.
 3. The maintainer publishes the draft GitHub release with the Marketplace box ticked.
 
+Afterwards `develop` moves to the next snapshot version.
+
 The push of the tag starts the workflow Publish, which needs no approval and runs on its own: the Release gate on the
-tag (a release version, the tests of the script on Linux and on Windows, the build with every test and the Javadoc
-without a cache, the class files compiled for Java 11, no snapshot and no pre-release on the runtime classpath), then
+tag (a release version on its own tag, release versions of the Maven and Gradle versions the functional tests
+download, the tests of the script on Linux and on Windows, the build with every test and the Javadoc without a cache,
+the class files compiled for Java 11, no snapshot in any configuration and no pre-release on the runtime classpath), then
 the validation of the Gradle plugin by the Gradle Plugin Portal, the library and the Maven plugin to Maven Central, the
 Gradle plugin to the Gradle Plugin Portal, the workflow Reproducible build on the tag, and the draft GitHub release
 with the CHANGELOG entry as its notes. Nothing is sent out unless the gate is green. A release that failed half-way is
 resumed on its tag; every step that sends something out skips what its repository serves already. By the rules of the
 project, tags are never moved or deleted; no setting of the repository prevents it. [RELEASING.md](RELEASING.md) has
-the details. A change to the publishing is tried with a snapshot from `develop` before a tag depends on it.
+the details. A change to the publishing is tried with a snapshot from `develop` before a tag depends on it; the
+snapshot runs the snapshot job only, not the gate and not the release.
 
 Reproducible build builds the tag twice, the second time in another language, time zone, umask and directory, and
 compares the two builds; for a release tag it also compares the first build with what Maven Central and the Gradle
