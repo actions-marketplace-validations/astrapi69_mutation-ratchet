@@ -1,12 +1,14 @@
 name: Release gate
 
-# The full check before a tag (#2), started by hand on the commit that is to be tagged, the merge
-# commit of the release on main. Every job checks one thing and fails closed; a tag is set only
-# when all of them are green on that very commit. The everyday CI does not replace it: this run
-# builds without any cache, and it checks what only a release has to hold.
+# The full check of a release (#2). publish.yml calls it first on the push of the tag, and nothing
+# is sent out unless all of its jobs are green on that very commit. It can also be started by hand
+# on the merge commit of the release on main, before the tag, so that a red gate costs no tag.
+# Every job fails closed. The everyday CI does not replace it: this run builds without any cache,
+# and it checks what only a release has to hold.
 #
-#   version      the version is a release version, and its tag does not exist yet; the Maven and
-#                Gradle versions the functional tests download are release versions too
+#   version      the version is a release version; run on a branch, its tag does not exist yet,
+#                run on a tag, the tag is the version's own; the Maven and Gradle versions the
+#                functional tests download are release versions too
 #   script       the tests of the script, on Linux and on Windows
 #   gradle       the build with every test and the Javadoc, without a cache; the coverage of the
 #                tests (JaCoCo, a report without a threshold); the class files of the published
@@ -15,6 +17,7 @@ name: Release gate
 #                holds no milestone, RC, CR, alpha, beta, preview or early-access version
 
 on:
+  workflow_call: {}
   workflow_dispatch: {}
 
 permissions:
@@ -27,20 +30,42 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: The version is a release version and its tag does not exist
+      - name: The version is a release version, and its tag is free or the tag of this run
         run: |
           set -euo pipefail
           version="$(sed -n 's/^projectVersion=//p' gradle.properties)"
-          echo "projectVersion ${version}"
+          echo "projectVersion ${version}, ref ${GITHUB_REF}"
           if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::projectVersion ${version} is no release version"
             exit 1
           fi
-          if git ls-remote --exit-code --tags origin "refs/tags/v${version}" > /dev/null; then
-            echo "::error::the tag v${version} exists already"
-            exit 1
+          # on a tag, as when publish.yml calls it on the push of a tag (in a called workflow
+          # GITHUB_REF is the caller's): the tag must be the version's own
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            if [[ "${GITHUB_REF}" != "refs/tags/v${version}" ]]; then
+              echo "::error::the run is on ${GITHUB_REF}, not on the tag v${version} of the version"
+              exit 1
+            fi
+            echo "the run is on the tag v${version}"
+            exit 0
           fi
-          echo "v${version} is free"
+          # --exit-code ends with 2 when no ref matches; any other failure (no connection) is no
+          # proof that the tag is free
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/v${version}" > /dev/null || status=$?
+          case "${status}" in
+            0)
+              echo "::error::the tag v${version} exists already"
+              exit 1
+              ;;
+            2)
+              echo "v${version} is free"
+              ;;
+            *)
+              echo "::error::git ls-remote ended with ${status}; whether v${version} is free is unknown"
+              exit 1
+              ;;
+          esac
 
       # The distributions the functional tests download are resolved outside the configurations
       # that the dependency check of the job gradle reads, so their versions are checked here

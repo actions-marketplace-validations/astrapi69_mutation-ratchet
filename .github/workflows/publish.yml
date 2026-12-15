@@ -3,11 +3,12 @@ name: Publish
 # Publishes the Java side of mutation-ratchet (#2): the core and the Maven plugin to Maven Central,
 # as one deployment through the Central Portal, and the Gradle plugin to the Gradle Plugin Portal.
 #
-# A release starts when the maintainer pushes its tag vX.Y.Z on the merge commit of the release on
-# main, after the Release gate was green there. The tag is the maintainer's go; the one job that
-# sends anything out runs in the environment "publishing" and waits for his approval, one click
-# per release. Then everything runs on its own:
+# A release starts with the push of its tag vX.Y.Z on the merge commit of the release on main. The
+# tag is pushed only on the maintainer's go, and the tag is the only go: no job waits for an
+# approval. Then everything runs on its own:
 #
+#   gate                the Release gate (release-gate.yml) on the tag; nothing is sent out unless
+#                       all of its jobs are green
 #   release             build and test; the Plugin Portal validates the Gradle plugin, nothing is
 #                       uploaded; the core and the Maven plugin go to the Central Portal as one
 #                       deployment, which publishes itself once it is validated (publishingType
@@ -24,10 +25,11 @@ name: Publish
 # The order inside the one job replaces the jobs that once followed each other through needs:,
 # where a job whose needed job was skipped was skipped too, so a release started by hand on its
 # tag could never reach Maven Central (the runs of v1.2.0 on 2026-12-12, all four with every job
-# skipped). The validation comes first, so that nothing is published while the Plugin Portal would
-# refuse the Gradle plugin; a version at the Plugin Portal cannot be published a second time ("All
-# versions are considered fixed", https://plugins.gradle.org/docs/publish-plugin), nor one at Maven
-# Central.
+# skipped). The job release needs only the gate, and both carry the same condition, so the gate is
+# skipped only when the release is skipped anyway. The validation comes first, so that nothing is
+# published while the Plugin Portal would refuse the Gradle plugin; a version at the Plugin Portal
+# cannot be published a second time ("All versions are considered fixed",
+# https://plugins.gradle.org/docs/publish-plugin), nor one at Maven Central.
 #
 # A failed release is resumed by re-running it, or by starting this workflow on the tag with the
 # target release: every step that sends something out first asks whether its repository serves
@@ -36,11 +38,15 @@ name: Publish
 # One target by hand besides:
 #   snapshot   the core and the Maven plugin to the snapshot repository of Maven Central, on
 #              develop with a -SNAPSHOT version. It rehearses the signing and the upload without a
-#              release: run it after any change to this file, before a tag depends on it.
+#              release: run it after any change to this file, before a tag depends on it. It runs
+#              neither the gate nor the job release; started with the target release on develop,
+#              the gate fails on the -SNAPSHOT version and the release is skipped, which shows the
+#              gate holding the release without publishing anything.
 #
-# The jobs that send run in the environment "publishing". The secrets are secrets of the
-# repository, not of the environment: the approval holds the job, and any other workflow of the
-# repository could read them, so no other workflow names them.
+# No job runs in an environment. Up to 1.2.1 the jobs that send ran in the environment
+# "publishing" and waited for an approval, a second click after the go the tag already is. The
+# secrets are secrets of the repository, which any workflow of the repository could read, so no
+# other workflow names them.
 #
 # Secrets of the repository:
 #   CENTRAL_PORTAL_TOKEN_USERNAME / CENTRAL_PORTAL_TOKEN_PASSWORD   a user token of the Central Portal
@@ -77,7 +83,6 @@ jobs:
   # Snapshot, the core and the Maven plugin to the snapshot repository of Maven Central.
   snapshot:
     runs-on: ubuntu-latest
-    environment: publishing
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'snapshot'
     steps:
       - name: Checkout
@@ -118,10 +123,18 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
 
+  # The Release gate on the tag, before anything is sent out. Same condition as the job release,
+  # so the gate is skipped only when the release is skipped too.
+  gate:
+    if: github.event_name == 'push' || inputs.target == 'release'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-gate.yml
+
   # Release, from the tag: validation, Maven Central, the Gradle Plugin Portal, in this order.
   release:
+    needs: gate
     runs-on: ubuntu-latest
-    environment: publishing
     if: github.event_name == 'push' || inputs.target == 'release'
     # the Central Portal's validation (up to 30 minutes) and publishing (up to 60), the wait for
     # Maven Central to serve the version (up to 60) and the Plugin Portal (up to 30)
