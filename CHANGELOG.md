@@ -1,8 +1,39 @@
 ## Change log
 ----------------------
 
+Version 1.2.1
+-------------
+
+The changes of 1.2.0, published. 1.2.0 was tagged but never reached Maven Central or the Gradle Plugin Portal: its
+publish workflow skipped every run started by hand with a release target, and a tag is never moved. A build that names
+1.2.0 as a dependency finds nothing; use 1.2.1. 1.2.1 carries everything listed under Version 1.2.0 in CHANGELOG.md
+and changes no code of the library, the script or the plugins: only the publishing changes.
+
+FIXED:
+
+- a release is published from its tag: in 1.2.0 the jobs of the publish workflow named each other in `needs:`, and a
+  job whose needed job was skipped was skipped too, so every run started by hand with a release target skipped every
+  job (#64)
+- Reproducible build compares a release with what Maven Central and the Gradle Plugin Portal serve: started by the
+  push of a tag, it built `HEAD` as version 0.0.0 and compared nothing with them, and it ran before anything was
+  published (#64)
+
+CHANGED:
+
+- a release runs in one job after one approval: the push of the tag starts it; the Central Portal publishes the
+  deployment of the core and the Maven plugin once it is validated (`publishingType` AUTOMATIC); the Gradle plugin
+  follows once Maven Central serves the files of both; after that job, Reproducible build runs on the tag and a draft
+  GitHub release takes this entry as its notes. A release that failed half-way resumes on its tag and skips what is
+  out already; a repository counts as serving a version only when it answers HTTP 200, since the Gradle Plugin Portal
+  answers a file it lacks with a redirect. The publish workflow no longer runs on pull requests, where its validation
+  could never pass (#64)
+- RELEASING.md and the README describe that process (#64)
+
 Version 1.2.0
 -------------
+
+Tagged on 2026-12-12 and never published to Maven Central or the Gradle Plugin Portal; its changes are released in
+1.2.1.
 
 The next cycle: configurable strictness for `check`, baseline files grouped by class for readability, multi-module
 builds with custom PIT report paths, and cross-platform test runs. The library and both plugins keep their defaults
@@ -10,7 +41,7 @@ unchanged, so existing callers and baseline files keep working without any chang
 
 ADDED:
 
-- configurable strictness for `check`: `strict` (the default, unchanged since 1.0.0) fails on every difference — no
+- configurable strictness for `check`: `strict` (the default, unchanged since 1.0.0) fails on every difference: no
   longer detected, gone from the report, and new and detected; `lenient` fails only on a mutant that is no longer
   detected, and reports deletions and newly detected mutants as information. Available in the core
   (`MutationRatchet(rewriteCall, out, err, Strictness)`), the script (`--strictness lenient`), the Maven plugin
@@ -36,14 +67,16 @@ ADDED:
   `release-gradle-plugin-portal` via `needs:`, so a release cannot bypass plugin validation. A
   `pull_request` trigger on `publish.yml` changes runs validation and a snapshot publish on
   `develop` before a tag depends on a changed workflow. Release tags `v*` must be protected by a
-  repository ruleset (configure in Settings > Rules) so they cannot be moved or deleted.
+  repository ruleset (configure in Settings > Rules) so they cannot be moved or deleted. The `needs:` order of these
+  jobs is what kept 1.2.0 from being published, and the `pull_request` trigger could never pass; 1.2.1 replaces both
+  with one job and removes the trigger. The advice to protect `v*` tags with a ruleset stands.
 - CI runs `mutation-ratchet-core` tests on ubuntu-latest, windows-latest and macos-latest (#48). Path separators in
   conformance tests are normalised so that Python (backslashes on Windows) and the core (forward slashes) compare
   equal on every operating system.
 - Reproducible build verification runs automatically on every release tag `v*` (#50): the workflow `reproducible-build.yml`
   builds the tag twice in another language, time zone, umask and directory, and compares the two builds bit-for-bit;
-  for a release tag it also compares with what Maven Central and the Gradle Plugin Portal serve. Every release from
-  v1.2.0 onward has this verification recorded.
+  for a release tag it also compares with what Maven Central and the Gradle Plugin Portal serve. Started by the push
+  of the tag, it did not compare with them (see 1.2.1).
 
 FIXED:
 
