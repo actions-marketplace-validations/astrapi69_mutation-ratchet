@@ -179,6 +179,22 @@ jobs:
           refused "${tag}" env GITHUB_REF=refs/heads/rehearsal ./gradlew :mutation-ratchet-gradle-plugin:publishPlugins -PprojectVersion=0.0.0 || failed=1
           exit "${failed}"
 
+  # Since the gradle job runs on three platforms, its checks are named "gradle (<os>)".
+  # The protection of main requires a check named "gradle"; this job reports it, green
+  # only when the build passed on every platform.
+  gradle-all-platforms:
+    name: gradle
+    needs: gradle
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: The gradle job passed on every platform
+        env:
+          RESULT: ${{ needs.gradle.result }}
+        run: |
+          echo "gradle on ubuntu-latest, windows-latest and macos-latest: ${RESULT}"
+          test "${RESULT}" = success
+
   # The action as a workflow uses it, against the fixtures of the script's tests.
   action:
     runs-on: ubuntu-latest

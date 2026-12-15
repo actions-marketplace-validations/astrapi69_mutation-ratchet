@@ -11,20 +11,31 @@ name: Reproducible build
 # file that differs, or that one side lacks, fails the job; the summary names it, and for a jar the
 # entries that differ. After reproducible-build.yml of mystic-crypt-ui.
 #
-# After a release, on its tag:
+# A release calls it from publish.yml on its tag, once Maven Central and the Plugin Portal serve the
+# version, so that the comparison with them is part of every release. Not on the push of the tag:
+# then nothing is published yet, and a run on a push has no ref input, so it built HEAD as 0.0.0
+# and compared nothing with Maven Central (run 48955190514 of v1.2.0, "release tag false"). By hand,
+# on a tag:
 #   gh workflow run reproducible-build.yml --ref develop -f ref=v1.1.0
 #   gh workflow run reproducible-build.yml --ref develop -f ref=v1.1.0 -f plugin_portal=false
 # the second while a new plugin waits for the Plugin Portal's approval. A pull request that changes
 # this file or the build builds its own head twice.
 
 on:
-  push:
-    tags:
-      - 'v*'
-  # After a release tag is created, build it twice and compare: once in en_US.UTF-8, UTC, umask 0022,
-  # once in de_DE.UTF-8, Pacific/Kiritimati, umask 0002, and a deeper directory. For a release tag also
-  # compare with what Maven Central and the Gradle Plugin Portal serve. Every release from v1.2.0 onward
-  # has this verification recorded.
+  # Build twice and compare: once in en_US.UTF-8, UTC, umask 0022, once in de_DE.UTF-8,
+  # Pacific/Kiritimati, umask 0002, and a deeper directory. For a release tag also compare with what
+  # Maven Central and the Gradle Plugin Portal serve.
+  workflow_call:
+    inputs:
+      ref:
+        description: The release tag to build twice and compare
+        required: true
+        type: string
+      plugin_portal:
+        description: Compare the Gradle plugin with the Gradle Plugin Portal too
+        required: false
+        default: true
+        type: boolean
   workflow_dispatch:
     inputs:
       ref:
@@ -85,8 +96,8 @@ jobs:
       - name: Build twice and compare
         env:
           REF_INPUT: ${{ inputs.ref }}
-          # a pull request has no inputs
-          PLUGIN_PORTAL: ${{ github.event_name == 'workflow_dispatch' && inputs.plugin_portal }}
+          # a pull request has no inputs; a call from publish.yml has, under the event of its caller
+          PLUGIN_PORTAL: ${{ inputs.plugin_portal == true }}
         run: |
           set -euo pipefail
           ref="${REF_INPUT:-HEAD}"

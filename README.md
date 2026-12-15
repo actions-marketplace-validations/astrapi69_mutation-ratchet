@@ -55,17 +55,17 @@ Three steps to make every change to the detected mutants visible in a pull reque
      run: mvn -B test-compile org.pitest:pitest-maven:mutationCoverage -DoutputFormats=HTML,XML
 
    - name: Mutation ratchet
-     uses: astrapi69/mutation-ratchet@160f1a93bbfe3c6b902c61f2b29e50ae9241e9d7 # v1.1.0
+     uses: astrapi69/mutation-ratchet@3268438a9fc32d1a34a9ac7cbfd99b8d57f298d6 # v1.2.1
      with:
        report: target/pit-reports/mutations.xml
        baseline: mutation-baseline.txt
    ```
 
-   Or with the Maven plugin, the Gradle plugin, or the script — each reads the same baseline file and writes the same
+   Or with the Maven plugin, the Gradle plugin, or the script: each reads the same baseline file and writes the same
    lines.
 
-3. **Update the baseline intentionally.** When `check` finds a difference and it is the intended state — a test was
-   weakened, code was deleted, or new code was added — run `update` and commit the rewritten file:
+3. **Update the baseline intentionally.** When `check` finds a difference and it is the intended state (a test was
+   weakened, code was deleted, or new code was added), run `update` and commit the rewritten file:
 
    ```sh
    mvn mutation-ratchet:update
@@ -101,7 +101,7 @@ the output format XML, then the action:
   run: mvn -B test-compile org.pitest:pitest-maven:mutationCoverage -DoutputFormats=HTML,XML
 
 - name: Mutation ratchet
-  uses: astrapi69/mutation-ratchet@160f1a93bbfe3c6b902c61f2b29e50ae9241e9d7 # v1.1.0
+  uses: astrapi69/mutation-ratchet@3268438a9fc32d1a34a9ac7cbfd99b8d57f298d6 # v1.2.1
   with:
     report: target/pit-reports/mutations.xml
     baseline: mutation-baseline.txt
@@ -142,7 +142,7 @@ From version 1.1.0, on Maven Central. Name the plugin in the POM:
 <plugin>
   <groupId>io.github.astrapi69</groupId>
   <artifactId>mutation-ratchet-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.1</version>
 </plugin>
 ```
 
@@ -162,7 +162,7 @@ mvn -B mutation-ratchet:check
 | --- | --- | --- |
 | `report` | `mutationRatchet.report` | `${project.build.directory}/pit-reports/mutations.xml` |
 | `baseline` | `mutationRatchet.baseline` | `${project.basedir}/mutation-baseline.txt` |
-| `strictness` | `mutationRatchet.strictness` | `strict` — `strict` fails on every difference; `lenient` fails only on a mutant that is no longer detected |
+| `strictness` | `mutationRatchet.strictness` | `strict` (fails on every difference; `lenient` fails only on a mutant that is no longer detected) |
 
 The default of `report` is where `pitest-maven` 1.30.2 writes it when its `reportsDirectory` is not set and its
 `timestampedReports` is left at false.
@@ -221,7 +221,7 @@ Every module that names the plugin has its own `report` and `baseline`:
 <plugin>
   <groupId>io.github.astrapi69</groupId>
   <artifactId>mutation-ratchet-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.1</version>
   <configuration>
     <report>target/pit-reports/mutations.xml</report>
     <baseline>mutation-baseline.txt</baseline>
@@ -234,7 +234,7 @@ Every module that names the plugin has its own `report` and `baseline`:
 <plugin>
   <groupId>io.github.astrapi69</groupId>
   <artifactId>mutation-ratchet-maven-plugin</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.1</version>
   <configuration>
     <report>custom-pit/mutations.xml</report>
     <baseline>config/ratchet/detected-mutants.txt</baseline>
@@ -255,7 +255,7 @@ place:
 plugins {
     id 'java'
     id 'info.solidsoft.pitest' version '1.19.0'
-    id 'io.github.astrapi69.mutation-ratchet' version '1.1.0'
+    id 'io.github.astrapi69.mutation-ratchet' version '1.2.1'
 }
 
 pitest {
@@ -307,7 +307,7 @@ include 'lib'
 
 app/build.gradle
 plugins {
-    id 'io.github.astrapi69.mutation-ratchet' version '1.1.0'
+    id 'io.github.astrapi69.mutation-ratchet' version '1.2.1'
 }
 mutationRatchet {
     report = layout.projectDirectory.file('pit/mutations.xml')
@@ -316,7 +316,7 @@ mutationRatchet {
 
 lib/build.gradle
 plugins {
-    id 'io.github.astrapi69.mutation-ratchet' version '1.1.0'
+    id 'io.github.astrapi69.mutation-ratchet' version '1.2.1'
 }
 mutationRatchet {
     report = layout.projectDirectory.file('custom-pit/mutations.xml')
@@ -359,7 +359,7 @@ empty lines are ignored.
 `update` writes the file grouped by class: a comment line naming the class, then the mutants of that class, each sorted
 by `class`, `method`, `mutator` and `description`. Running `update` twice on the same report produces byte-identical
 output, so `update` diffs stay quiet. `check` reads the file as a flat list: comment lines and empty lines are ignored,
-and the order of the lines does not matter. Existing baseline files therefore keep working without any change — an
+and the order of the lines does not matter. Existing baseline files therefore keep working without any change: an
 unsorted legacy file passes `check` against a matching report as long as the detected mutant multiset is unchanged.
 
 ```text
@@ -410,31 +410,30 @@ detected, and the ratchet says nothing about them. That stays the job of a thres
 
 ## Releasing
 
-Work goes into `develop`; `main` takes releases only. A release is two pull requests: one into `develop` that writes
-the version's entry in [CHANGELOG.md](CHANGELOG.md), then one from `develop` into `main`. The workflow Release gate
-runs by `workflow_dispatch` on the merge commit on `main`: a release version whose tag is free, the tests of the script
-on Linux and on Windows, the build with every test and the Javadoc without a cache, the coverage of the tests, the
-class files compiled for Java 11, no snapshot in a configuration of the build or among the Maven and Gradle versions
-the functional tests download, and no milestone, RC, alpha, beta, preview or early-access version on the runtime
-classpath. The master step follows when it is green: that commit gets the tag `vX.Y.Z` and a GitHub release with the
-CHANGELOG entry as its notes. By the rules of the project, tags are never moved or deleted; no setting of the
-repository prevents it.
+Work goes into `develop`; `main` takes releases only. A release takes three steps:
 
-The library and the two plugins are published from that tag by the workflow Publish. Pushing a release tag `v*`
-starts `validate-gradle-plugin` and `release-maven-central` automatically, each run waits for the maintainer's
-approval in the `publishing` environment. `validate-gradle-plugin` comes first: the Gradle Plugin Portal validates
-the Gradle plugin and nothing is uploaded, so that nothing is published while the Portal would refuse it. No target
-checks that the validation ran.
-`release-maven-central` then uploads the library and the Maven plugin as one deployment to the Central Portal, where
-the maintainer releases it by hand. Only after that release does `release-gradle-plugin-portal` publish the Gradle
-plugin to the Gradle Plugin Portal — it is started by hand (`workflow_dispatch`, target `release-gradle-plugin-portal`)
-and checks that Maven Central serves the version first. A change to that workflow is to be run once with the target
-`snapshot` on `develop` before a tag depends on it; nothing enforces that.
+1. The maintainer says go for a version.
+2. The version and its entry in [CHANGELOG.md](CHANGELOG.md) go into `develop`, `develop` goes into `main`, and the
+   merge commit on `main` gets the tag `vX.Y.Z`.
+3. The maintainer publishes the draft GitHub release with the Marketplace box ticked.
 
-After a release tag is pushed, the workflow Reproducible build runs automatically for its tag. It builds the tag
-twice, the second time in another language, time zone, umask and directory, and compares the two builds; for a
-release tag it also compares the first build with what Maven Central and the Gradle Plugin Portal serve for that
-version. The workflow can also be started by hand:
+Afterwards `develop` moves to the next snapshot version.
+
+The push of the tag starts the workflow Publish, which needs no approval and runs on its own: the Release gate on the
+tag (a release version on its own tag, release versions of the Maven and Gradle versions the functional tests
+download, the tests of the script on Linux and on Windows, the build with every test and the Javadoc without a cache,
+the class files compiled for Java 11, no snapshot in any configuration and no pre-release on the runtime classpath), then
+the validation of the Gradle plugin by the Gradle Plugin Portal, the library and the Maven plugin to Maven Central, the
+Gradle plugin to the Gradle Plugin Portal, the workflow Reproducible build on the tag, and the draft GitHub release
+with the CHANGELOG entry as its notes. Nothing is sent out unless the gate is green. A release that failed half-way is
+resumed on its tag; every step that sends something out skips what its repository serves already. By the rules of the
+project, tags are never moved or deleted; no setting of the repository prevents it. [RELEASING.md](RELEASING.md) has
+the details. A change to the publishing is tried with a snapshot from `develop` before a tag depends on it; the
+snapshot runs the snapshot job only, not the gate and not the release.
+
+Reproducible build builds the tag twice, the second time in another language, time zone, umask and directory, and
+compares the two builds; for a release tag it also compares the first build with what Maven Central and the Gradle
+Plugin Portal serve for that version. The workflow can also be started by hand:
 
 ```sh
 gh workflow run reproducible-build.yml --ref develop -f ref=vX.Y.Z
@@ -453,9 +452,11 @@ v1.1.0 is reproducible only in part (run 48812303723, 2026-12-11):
   language of the build (`de_DE.UTF-8` in the second), and the 3 module files, which record the size and checksums of
   those javadoc jars.
 
-Since #38 the build sets the javadoc's language. The two builds of `develop` agree in 16 of 16 files (run
-48812308522, the head of #39 merged into `develop`), so 1.2.0 is the first release that can be reproducible in both
-environments.
+Since #38 the build sets the javadoc's language. v1.2.1 is reproducible in full (the job `reproducible-build` of the
+Publish run 49550297256, 2026-12-15): the two builds agree in 16 of 16 files, and the first build equals what Maven
+Central serves in all 10 files of the core and the Maven plugin, and what the Gradle Plugin Portal serves in the 5
+files of the Gradle plugin. The Portal's own marker POM is compared by the coordinates it declares and declares the
+same. 1.2.0 was tagged but never published.
 
 ## License
 

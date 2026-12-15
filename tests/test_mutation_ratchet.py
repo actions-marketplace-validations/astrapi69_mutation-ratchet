@@ -140,8 +140,11 @@ class MutationRatchetTest(unittest.TestCase):
             self.assertIn("gone from the report: " + line + "\n", done.stdout)
         self.assertEqual(3, done.stdout.count("gone from the report: "))
         self.assertNotIn("no longer detected: ", done.stdout)
-        self.assertIn("ratchet: the detected mutants of the report are the lines of "
-                      "new-tested-code.baseline.txt\n", done.stdout)
+        # the differences stand just above, so the summary must not say there are none
+        self.assertNotIn("are the lines of", done.stdout)
+        self.assertIn("ratchet: lenient: 0 no longer detected, 3 gone from the report, 0 new and detected; "
+                      "only no longer detected fails the check\n", done.stdout)
+        self.assertIn("mutation-ratchet.py update", done.stdout)
 
     def test_lenient_check_succeeds_when_only_new_mutants_are_detected(self):
         done = self.check(fixture("new-tested-code.xml"),
@@ -155,8 +158,10 @@ class MutationRatchetTest(unittest.TestCase):
         self.assertEqual(3, done.stdout.count("new and detected, not in the file: "))
         self.assertNotIn("no longer detected: ", done.stdout)
         self.assertNotIn("gone from the report: ", done.stdout)
-        self.assertIn("ratchet: the detected mutants of the report are the lines of "
-                      "all-detected.baseline.txt\n", done.stdout)
+        self.assertNotIn("are the lines of", done.stdout)
+        self.assertIn("ratchet: lenient: 0 no longer detected, 0 gone from the report, 3 new and detected; "
+                      "only no longer detected fails the check\n", done.stdout)
+        self.assertIn("mutation-ratchet.py update", done.stdout)
 
     def test_lenient_check_fails_on_no_longer_detected(self):
         done = self.check(fixture("test-class-deleted.xml"),
@@ -168,8 +173,8 @@ class MutationRatchetTest(unittest.TestCase):
         self.assertIn("no longer detected: " + MATH_LINE + "\n", done.stdout)
         self.assertIn("no longer detected: " + RETURN_LINE + "\n", done.stdout)
         self.assertEqual(2, done.stdout.count("no longer detected: "))
-        self.assertIn("ratchet: 2 regression(s) (no longer detected), 0 deletion(s) "
-                      "(gone from the report), 0 new(s) (detected, not in the file)\n", done.stdout)
+        self.assertIn("ratchet: lenient: 2 no longer detected, 0 gone from the report, 0 new and detected; "
+                      "only no longer detected fails the check\n", done.stdout)
         self.assertIn("mutation-ratchet.py update", done.stdout)
 
     def test_check_counts_a_mutant_that_occurs_twice_twice(self):
