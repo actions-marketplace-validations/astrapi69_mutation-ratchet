@@ -304,6 +304,156 @@ class MutationRatchetPluginFunctionalTest
 			checked.getOutput());
 	}
 
+	// strictness
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void strictByDefaultFailsWhenNewDetectedMutantsAreNotInTheFile(String gradleVersion)
+	{
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").buildAndFail();
+
+		assertEquals(TaskOutcome.FAILED, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("new and detected", result.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void lenientAsTheReadmeSetsItPassesWithNewDetectedMutantsButGradleWarns(String gradleVersion)
+	{
+		write("build.gradle", PLUGIN + """
+			mutationRatchet {
+			    strictness = 'lenient'
+			}
+			""");
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "--warning-mode=all", "mutationRatchetCheck")
+			.build();
+
+		assertEquals(TaskOutcome.SUCCESS, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("ratchet: lenient: 0 no longer detected, 0 gone from the report",
+			result.getOutput());
+		assertContains("Assigning String value 'lenient' to property of enum type",
+			result.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void lenientAsAnEnumConstantPassesWithNewDetectedMutantsWithoutADeprecation(
+		String gradleVersion)
+	{
+		write("build.gradle", PLUGIN + """
+			mutationRatchet {
+			    strictness = io.github.astrapi69.mutation.ratchet.Strictness.LENIENT
+			}
+			""");
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "--warning-mode=all", "mutationRatchetCheck")
+			.build();
+
+		assertEquals(TaskOutcome.SUCCESS, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("ratchet: lenient: 0 no longer detected, 0 gone from the report",
+			result.getOutput());
+		assertFalse(result.getOutput().toLowerCase().contains("deprecat"), result.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void lenientFromAProviderPassesWithNewDetectedMutants(String gradleVersion)
+	{
+		write("build.gradle", PLUGIN
+			+ """
+				mutationRatchet {
+				    strictness = providers.provider { io.github.astrapi69.mutation.ratchet.Strictness.LENIENT }
+				}
+				""");
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").build();
+
+		assertEquals(TaskOutcome.SUCCESS, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("ratchet: lenient: 0 no longer detected, 0 gone from the report",
+			result.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void lenientInCapitalsCountsAsLenient(String gradleVersion)
+	{
+		write("build.gradle", PLUGIN + """
+			mutationRatchet {
+			    strictness = 'LENIENT'
+			}
+			""");
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").build();
+
+		assertEquals(TaskOutcome.SUCCESS, result.task(":mutationRatchetCheck").getOutcome());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void anUnknownStrictnessFailsTheBuild(String gradleVersion)
+	{
+		write("build.gradle", PLUGIN + """
+			mutationRatchet {
+			    strictness = 'sloppy'
+			}
+			""");
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").buildAndFail();
+
+		assertContains("sloppy", result.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void strictnessSetToNullBringsBackTheDefault(String gradleVersion)
+	{
+		write("build.gradle", PLUGIN + """
+			mutationRatchet {
+			    strictness = 'lenient'
+			    strictness = null
+			}
+			""");
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").buildAndFail();
+
+		assertEquals(TaskOutcome.FAILED, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("new and detected", result.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void lenientStillFailsWhenAMutantIsNoLongerDetected(String gradleVersion)
+	{
+		write("build.gradle", PLUGIN + """
+			mutationRatchet {
+			    strictness = 'lenient'
+			}
+			""");
+		place("test-weakened.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").buildAndFail();
+
+		assertEquals(TaskOutcome.FAILED, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("no longer detected: " + MATH_LINE, result.getOutput());
+	}
+
 	// where the report and the file are, and which task is named
 
 	@ParameterizedTest(name = "Gradle {0}")

@@ -435,6 +435,55 @@ class MutationRatchetMavenPluginFunctionalTest
 			checked.output());
 	}
 
+	// strictness
+
+	@ParameterizedTest(name = "Maven {0}")
+	@MethodSource("mavenVersions")
+	void strictByDefaultFailsWhenNewDetectedMutantsAreNotInTheFile(String mavenVersion)
+	{
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		Build build = maven(mavenVersion, "mutation-ratchet:check");
+
+		assertEquals(1, build.exitCode(), build.output());
+		assertContains("new and detected", build.output());
+		assertContains("BUILD FAILURE", build.output());
+	}
+
+	@ParameterizedTest(name = "Maven {0}")
+	@MethodSource("mavenVersions")
+	void lenientOnTheCommandLinePassesWithNewDetectedMutants(String mavenVersion)
+	{
+		place("new-tested-code.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		Build build = maven(mavenVersion, "mutation-ratchet:check",
+			"-DmutationRatchet.strictness=lenient");
+
+		assertEquals(0, build.exitCode(), build.output());
+		assertContains("ratchet: lenient: 0 no longer detected, 0 gone from the report",
+			build.output());
+	}
+
+	@ParameterizedTest(name = "Maven {0}")
+	@MethodSource("mavenVersions")
+	void lenientInThePomStillFailsWhenAMutantIsNoLongerDetected(String mavenVersion)
+	{
+		write("pom.xml", pom(plugin("""
+			<configuration>
+			  <strictness>lenient</strictness>
+			</configuration>
+			""")));
+		place("test-weakened.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		Build build = maven(mavenVersion, "mutation-ratchet:check");
+
+		assertEquals(1, build.exitCode(), build.output());
+		assertContains("no longer detected: " + MATH_LINE, build.output());
+	}
+
 	// as part of the build
 
 	@ParameterizedTest(name = "Maven {0}")
