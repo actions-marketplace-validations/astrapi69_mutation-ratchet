@@ -155,10 +155,16 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
+          # served only on exactly 200: the Plugin Portal answers a file it lacks with 303 to Maven
+          # Central, which curl --fail counts as success (measured 2026-12-15 for 1.2.0)
+          served() {
+            [ "$(curl --silent --head --output /dev/null --max-time 30 --retry 3 \
+              -A "mutation-ratchet publish" --write-out '%{http_code}' "$1")" = 200 ]
+          }
           central="https://repo1.maven.org/maven2/io/github/astrapi69/mutation-ratchet-core/${VERSION}/mutation-ratchet-core-${VERSION}.pom"
           portal="https://plugins.gradle.org/m2/io/github/astrapi69/mutation-ratchet/io.github.astrapi69.mutation-ratchet.gradle.plugin/${VERSION}/io.github.astrapi69.mutation-ratchet.gradle.plugin-${VERSION}.pom"
           for name in central portal; do
-            if curl --fail --silent --head --output /dev/null -A "mutation-ratchet publish" "${!name}"; then
+            if served "${!name}"; then
               echo "${name}=true" >> "${GITHUB_OUTPUT}"
               echo "${name} serves ${VERSION} already, nothing is sent there again"
             else
@@ -206,6 +212,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
+          served() {
+            [ "$(curl --silent --head --output /dev/null --max-time 30 --retry 3 \
+              -A "mutation-ratchet publish" --write-out '%{http_code}' "$1")" = 200 ]
+          }
           base="https://repo1.maven.org/maven2/io/github/astrapi69"
           files=()
           for module in mutation-ratchet-core mutation-ratchet-maven-plugin; do
@@ -216,15 +226,14 @@ jobs:
           for attempt in $(seq 1 60); do
             missing=0
             for file in "${files[@]}"; do
-              curl --fail --silent --head --output /dev/null -A "mutation-ratchet publish" "${base}/${file}" \
-                || missing=$((missing + 1))
+              served "${base}/${file}" || missing=$((missing + 1))
             done
             if [ "${missing}" -eq 0 ]; then
               echo "Maven Central serves all ${#files[@]} files of ${VERSION}"
               exit 0
             fi
             echo "attempt ${attempt}: Maven Central does not serve ${missing} of ${#files[@]} files yet"
-            sleep 60
+            [ "${attempt}" -eq 60 ] || sleep 60
           done
           echo "::error::Maven Central does not serve ${VERSION} after 60 minutes. Look at the deployment in the Central Portal, then re-run this job."
           exit 1
@@ -244,14 +253,19 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
+          # exactly 200: a file the Portal lacks is answered with 303 to Maven Central
+          served() {
+            [ "$(curl --silent --head --output /dev/null --max-time 30 --retry 3 \
+              -A "mutation-ratchet publish" --write-out '%{http_code}' "$1")" = 200 ]
+          }
           marker="https://plugins.gradle.org/m2/io/github/astrapi69/mutation-ratchet/io.github.astrapi69.mutation-ratchet.gradle.plugin/${VERSION}/io.github.astrapi69.mutation-ratchet.gradle.plugin-${VERSION}.pom"
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --head --output /dev/null -A "mutation-ratchet publish" "${marker}"; then
+            if served "${marker}"; then
               echo "the Gradle Plugin Portal serves ${VERSION}"
               exit 0
             fi
             echo "attempt ${attempt}: the Gradle Plugin Portal does not serve ${VERSION} yet"
-            sleep 60
+            [ "${attempt}" -eq 30 ] || sleep 60
           done
           echo "::error::the Gradle Plugin Portal does not serve ${VERSION} after 30 minutes"
           exit 1

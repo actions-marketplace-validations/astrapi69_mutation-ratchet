@@ -91,10 +91,15 @@ Re-run the failed job of the run, or start **Publish** on the tag with the targe
 gh workflow run publish.yml --ref vX.Y.Z -f target=release
 ```
 
-Every step that sends something out first asks whether its repository serves the version already, and skips what is
-out. A version at Maven Central or the Gradle Plugin Portal is fixed once published; neither takes it a second time.
-If the job waited 60 minutes for Maven Central in vain, look at the deployment in the Central Portal before running
-it again.
+Every step that sends something out first asks whether its repository serves the version already (an answer of
+exactly 200; the Plugin Portal answers a file it lacks with a redirect), and skips what is out. A version at Maven
+Central or the Gradle Plugin Portal is fixed once published; neither takes it a second time.
+
+One case needs a look first: when the job failed after the upload to the Central Portal (the upload step ran out of
+time, or the job waited 60 minutes for Maven Central in vain), the deployment may still be on its way. Open it in the
+Central Portal (Deployments). While it is `PUBLISHING`, wait until Maven Central serves the version, then re-run: the
+upload is skipped and the job goes on with the Gradle plugin. Only a deployment that `FAILED` is uploaded again by a
+re-run.
 
 ## Why a run refuses to publish
 
