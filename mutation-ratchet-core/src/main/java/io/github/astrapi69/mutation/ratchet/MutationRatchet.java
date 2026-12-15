@@ -299,26 +299,22 @@ public final class MutationRatchet
 			out.accept("ratchet: the detected mutants of the report are the lines of " + name);
 			return Outcome.OK;
 		}
-		boolean regression = !lost.isEmpty();
-		if (strictness == Strictness.LENIENT && !regression)
-		{
-			out.accept("ratchet: the detected mutants of the report are the lines of " + name);
-			return Outcome.OK;
-		}
+		String counts = lost.size() + " no longer detected, " + gone.size()
+			+ " gone from the report, " + added.size() + " new and detected";
 		if (strictness == Strictness.LENIENT)
 		{
-			out.accept("ratchet: " + lost.size() + " regression" + (lost.size() == 1 ? "" : "s")
-				+ " (no longer detected), " + gone.size() + " deletion"
-				+ (gone.size() == 1 ? "" : "s") + " (gone from the report), " + added.size()
-				+ " new" + (added.size() == 1 ? "" : "s") + " (detected, not in the file)");
+			out.accept("ratchet: lenient: " + counts + "; only no longer detected fails the check");
 		}
 		else
 		{
-			out.accept("ratchet: " + lost.size() + " no longer detected, " + gone.size()
-				+ " gone from the report, " + added.size() + " new and detected");
+			out.accept("ratchet: " + counts);
 		}
 		out.accept("ratchet: if this is the intended state, rewrite the file and commit it: "
 			+ rewriteCall.apply(path.toString()));
+		if (strictness == Strictness.LENIENT && lost.isEmpty())
+		{
+			return Outcome.OK;
+		}
 		return Outcome.DIFFERENT;
 	}
 
