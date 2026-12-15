@@ -410,25 +410,22 @@ detected, and the ratchet says nothing about them. That stays the job of a thres
 
 ## Releasing
 
-Work goes into `develop`; `main` takes releases only. A release is two pull requests: one into `develop` that writes
-the version's entry in [CHANGELOG.md](CHANGELOG.md), then one from `develop` into `main`. The workflow Release gate
-runs by `workflow_dispatch` on the merge commit on `main`: a release version whose tag is free, the tests of the script
-on Linux and on Windows, the build with every test and the Javadoc without a cache, the coverage of the tests, the
-class files compiled for Java 11, no snapshot in a configuration of the build or among the Maven and Gradle versions
-the functional tests download, and no milestone, RC, alpha, beta, preview or early-access version on the runtime
-classpath. When it is green, the maintainer pushes the tag `vX.Y.Z` on that commit. By the rules of the project, tags
-are never moved or deleted; no setting of the repository prevents it.
+Work goes into `develop`; `main` takes releases only. A release takes three steps:
 
-The push of the tag starts the workflow Publish, whose one sending job waits for the maintainer's approval in the
-`publishing` environment, once per release. Then it runs on its own, from the tag: the build with its tests; the
-validation of the Gradle plugin by the Gradle Plugin Portal, with nothing uploaded, so that nothing is published while
-the Portal would refuse it; the library and the Maven plugin as one deployment to the Central Portal, which publishes
-it once it is validated; a wait until Maven Central serves them; the Gradle plugin to the Gradle Plugin Portal and a
-wait until the Portal serves it; the workflow Reproducible build on the tag; and a draft GitHub release with the
-CHANGELOG entry as its notes, which the maintainer publishes with the Marketplace box ticked. A release that failed
-half-way is resumed on its tag; every step that sends something out skips what its repository serves already.
-[RELEASING.md](RELEASING.md) has the steps. A change to that workflow is to be run once with the target `snapshot` on
-`develop` before a tag depends on it; nothing enforces that.
+1. The maintainer says go for a version.
+2. The version and its entry in [CHANGELOG.md](CHANGELOG.md) go into `develop`, `develop` goes into `main`, and the
+   merge commit on `main` gets the tag `vX.Y.Z`.
+3. The maintainer publishes the draft GitHub release with the Marketplace box ticked.
+
+The push of the tag starts the workflow Publish, which needs no approval and runs on its own: the Release gate on the
+tag (a release version, the tests of the script on Linux and on Windows, the build with every test and the Javadoc
+without a cache, the class files compiled for Java 11, no snapshot and no pre-release on the runtime classpath), then
+the validation of the Gradle plugin by the Gradle Plugin Portal, the library and the Maven plugin to Maven Central, the
+Gradle plugin to the Gradle Plugin Portal, the workflow Reproducible build on the tag, and the draft GitHub release
+with the CHANGELOG entry as its notes. Nothing is sent out unless the gate is green. A release that failed half-way is
+resumed on its tag; every step that sends something out skips what its repository serves already. By the rules of the
+project, tags are never moved or deleted; no setting of the repository prevents it. [RELEASING.md](RELEASING.md) has
+the details. A change to the publishing is tried with a snapshot from `develop` before a tag depends on it.
 
 Reproducible build builds the tag twice, the second time in another language, time zone, umask and directory, and
 compares the two builds; for a release tag it also compares the first build with what Maven Central and the Gradle
