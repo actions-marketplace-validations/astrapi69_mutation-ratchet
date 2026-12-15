@@ -416,25 +416,23 @@ runs by `workflow_dispatch` on the merge commit on `main`: a release version who
 on Linux and on Windows, the build with every test and the Javadoc without a cache, the coverage of the tests, the
 class files compiled for Java 11, no snapshot in a configuration of the build or among the Maven and Gradle versions
 the functional tests download, and no milestone, RC, alpha, beta, preview or early-access version on the runtime
-classpath. The master step follows when it is green: that commit gets the tag `vX.Y.Z` and a GitHub release with the
-CHANGELOG entry as its notes. By the rules of the project, tags are never moved or deleted; no setting of the
-repository prevents it.
+classpath. When it is green, the maintainer pushes the tag `vX.Y.Z` on that commit. By the rules of the project, tags
+are never moved or deleted; no setting of the repository prevents it.
 
-The library and the two plugins are published from that tag by the workflow Publish. Pushing a release tag `v*`
-starts `validate-gradle-plugin` and `release-maven-central` automatically, each run waits for the maintainer's
-approval in the `publishing` environment. `validate-gradle-plugin` comes first: the Gradle Plugin Portal validates
-the Gradle plugin and nothing is uploaded, so that nothing is published while the Portal would refuse it. No target
-checks that the validation ran.
-`release-maven-central` then uploads the library and the Maven plugin as one deployment to the Central Portal, where
-the maintainer releases it by hand. Only after that release does `release-gradle-plugin-portal` publish the Gradle
-plugin to the Gradle Plugin Portal — it is started by hand (`workflow_dispatch`, target `release-gradle-plugin-portal`)
-and checks that Maven Central serves the version first. A change to that workflow is to be run once with the target
-`snapshot` on `develop` before a tag depends on it; nothing enforces that.
+The push of the tag starts the workflow Publish, whose one sending job waits for the maintainer's approval in the
+`publishing` environment, once per release. Then it runs on its own, from the tag: the build with its tests; the
+validation of the Gradle plugin by the Gradle Plugin Portal, with nothing uploaded, so that nothing is published while
+the Portal would refuse it; the library and the Maven plugin as one deployment to the Central Portal, which publishes
+it once it is validated; a wait until Maven Central serves them; the Gradle plugin to the Gradle Plugin Portal and a
+wait until the Portal serves it; the workflow Reproducible build on the tag; and a draft GitHub release with the
+CHANGELOG entry as its notes, which the maintainer publishes with the Marketplace box ticked. A release that failed
+half-way is resumed on its tag; every step that sends something out skips what its repository serves already.
+[RELEASING.md](RELEASING.md) has the steps. A change to that workflow is to be run once with the target `snapshot` on
+`develop` before a tag depends on it; nothing enforces that.
 
-After a release tag is pushed, the workflow Reproducible build runs automatically for its tag. It builds the tag
-twice, the second time in another language, time zone, umask and directory, and compares the two builds; for a
-release tag it also compares the first build with what Maven Central and the Gradle Plugin Portal serve for that
-version. The workflow can also be started by hand:
+Reproducible build builds the tag twice, the second time in another language, time zone, umask and directory, and
+compares the two builds; for a release tag it also compares the first build with what Maven Central and the Gradle
+Plugin Portal serve for that version. The workflow can also be started by hand:
 
 ```sh
 gh workflow run reproducible-build.yml --ref develop -f ref=vX.Y.Z
@@ -454,8 +452,8 @@ v1.1.0 is reproducible only in part (run 48812303723, 2026-12-11):
   those javadoc jars.
 
 Since #38 the build sets the javadoc's language. The two builds of `develop` agree in 16 of 16 files (run
-48812308522, the head of #39 merged into `develop`), so 1.2.0 is the first release that can be reproducible in both
-environments.
+48812308522, the head of #39 merged into `develop`), so 1.2.1 is the first published release that can be reproducible
+in both environments (1.2.0 was tagged but never published).
 
 ## License
 

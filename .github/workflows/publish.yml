@@ -3,37 +3,44 @@ name: Publish
 # Publishes the Java side of mutation-ratchet (#2): the core and the Maven plugin to Maven Central,
 # as one deployment through the Central Portal, and the Gradle plugin to the Gradle Plugin Portal.
 #
-# Started by hand only, never by a tag. The tags v* of this repository are also what a workflow
-# names to use the GitHub Action, so a tag alone publishes nothing. A release is started on its
-# tag: this workflow asks for the tag of the version, and the build refuses to send a release from
-# any other ref (gradle/uploads.gradle).
+# A release starts when the maintainer pushes its tag vX.Y.Z on the merge commit of the release on
+# main, after the Release gate was green there. The tag is the maintainer's go; the one job that
+# sends anything out runs in the environment "publishing" and waits for his approval, one click
+# per release. Then everything runs on its own:
 #
-# The jobs run in the environment "publishing", which asks the maintainer to approve each run;
-# until then the job does not start. The secrets are secrets of the repository, not of the
-# environment: the approval holds this job, and any other workflow of the repository could read
-# them, so no other workflow names them.
+#   release             build and test; the Plugin Portal validates the Gradle plugin, nothing is
+#                       uploaded; the core and the Maven plugin go to the Central Portal as one
+#                       deployment, which publishes itself once it is validated (publishingType
+#                       AUTOMATIC in build.gradle); the job waits until Maven Central serves the
+#                       version, then publishes the Gradle plugin, which needs the core, and waits
+#                       until the Plugin Portal serves it
+#   reproducible-build  the tag built twice and compared with what Maven Central and the Plugin
+#                       Portal serve (reproducible-build.yml)
+#   draft-release       a draft GitHub release for the tag, with the version's entry of
+#                       CHANGELOG.md as its notes; the maintainer publishes it by hand, with
+#                       "Publish this Action to the GitHub Marketplace" ticked, the one way the
+#                       GitHub documentation describes
 #
-# One target per run:
-#   snapshot                      the core and the Maven plugin to the snapshot repository of Maven
-#                                 Central. It rehearses everything a release does but the release:
-#                                 run it on develop after any change to this file, before a tag
-#                                 depends on it.
-#   validate-gradle-plugin        the Plugin Portal validates the Gradle plugin, nothing is uploaded.
-#                                 Only on the tag: the Plugin Portal takes no -SNAPSHOT version,
-#                                 and the build sends a fixed version only from its tag
-#   release-maven-central         the deployment is uploaded to the Central Portal and validated
-#                                 there; the maintainer releases it in the Central Portal by hand
-#   release-gradle-plugin-portal  the Gradle plugin goes to the Plugin Portal
+# The order inside the one job replaces the jobs that once followed each other through needs:,
+# where a job whose needed job was skipped was skipped too, so a release started by hand on its
+# tag could never reach Maven Central (the runs of v1.2.0 on 2026-12-12, all four with every job
+# skipped). The validation comes first, so that nothing is published while the Plugin Portal would
+# refuse the Gradle plugin; a version at the Plugin Portal cannot be published a second time ("All
+# versions are considered fixed", https://plugins.gradle.org/docs/publish-plugin), nor one at Maven
+# Central.
 #
-# A release takes the last three in that order, each on the tag. The validation comes first, so
-# that nothing is published while the Plugin Portal would refuse the Gradle plugin. The Gradle
-# plugin needs the core, and the core is on Maven Central only once its deployment is released
-# there; a version at the Plugin Portal cannot be published a second time ("All versions are
-# considered fixed", https://plugins.gradle.org/docs/publish-plugin).
+# A failed release is resumed by re-running it, or by starting this workflow on the tag with the
+# target release: every step that sends something out first asks whether its repository serves
+# the version already, and skips what is out.
 #
-# Order enforced with needs::
-#   validate-gradle-plugin -> release-maven-central -> release-gradle-plugin-portal
-# A release cannot bypass plugin validation.
+# One target by hand besides:
+#   snapshot   the core and the Maven plugin to the snapshot repository of Maven Central, on
+#              develop with a -SNAPSHOT version. It rehearses the signing and the upload without a
+#              release: run it after any change to this file, before a tag depends on it.
+#
+# The jobs that send run in the environment "publishing". The secrets are secrets of the
+# repository, not of the environment: the approval holds the job, and any other workflow of the
+# repository could read them, so no other workflow names them.
 #
 # Secrets of the repository:
 #   CENTRAL_PORTAL_TOKEN_USERNAME / CENTRAL_PORTAL_TOKEN_PASSWORD   a user token of the Central Portal
@@ -43,34 +50,19 @@ name: Publish
 #   GRADLE_PUBLISH_KEY / GRADLE_PUBLISH_SECRET   the API key of the account at the Plugin Portal
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       target:
-        description: What to publish
+        description: 'snapshot: on develop. release: on the tag vX.Y.Z, resumes a release that failed'
         required: true
         default: snapshot
         type: choice
         options:
           - snapshot
-          - validate-gradle-plugin
-          - release-maven-central
-          - release-gradle-plugin-portal
-  # A release tag v* starts the publish chain: validate-gradle-plugin and release-maven-central
-  # run automatically on the tag, each after the maintainer approves the publishing environment.
-  # release-gradle-plugin-portal stays a manual workflow_dispatch run, because it needs the
-  # deployment to be released in the Central Portal first (the job checks that Maven Central
-  # serves the version before it publishes the Gradle plugin).
-  push:
-    tags:
-      - 'v*'
-  # When the publish workflow itself changes, rehearse a snapshot on develop before a tag
-  # depends on it: validate the Gradle plugin and publish a snapshot.
-  pull_request:
-    branches:
-      - develop
-    paths:
-      - '.github/workflows/publish.yml'
-      - 'gradle/uploads.gradle'
+          - release
 
 permissions:
   contents: read
@@ -82,63 +74,20 @@ concurrency:
 
 jobs:
 
-  # The Gradle plugin as the Plugin Portal would take it, nothing uploaded. Comes first so that
-  # nothing is published while the Plugin Portal would refuse the Gradle plugin.
-  validate-gradle-plugin:
-    runs-on: ubuntu-latest
-    environment: publishing
-    if: |
-      github.event_name == 'workflow_dispatch' && inputs.target == 'validate-gradle-plugin'
-      || github.event_name == 'push'
-      || github.event_name == 'pull_request'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the JDK the build runs on
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Set up Gradle
-        # v5.0.2, not v6: from v6 the action bundles a proprietary caching component (the maintainer's decision F2, 2026-11-20).
-        # v5.0.2 lies in the range of GHSA-chpw-2mqm-95cc (fixed in 6.4.1), which affects only the two-workflow
-        # download-and-submit setup; this workflow submits no dependency graph. Do not add download-and-submit.
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-
-      - name: Build, test and check the formatting
-        run: ./gradlew build --warning-mode all
-
-      - name: Validation, the Gradle plugin as the Plugin Portal would take it, nothing uploaded
-        run: ./gradlew :mutation-ratchet-gradle-plugin:publishPlugins --validate-only
-        env:
-          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
-          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
-
-  # Snapshot, the core and the Maven plugin to the snapshot repository of Maven Central. Runs on
-  # develop when the publish workflow changes, so that a snapshot publish verification happens
-  # before a tag depends on a changed publish workflow.
+  # Snapshot, the core and the Maven plugin to the snapshot repository of Maven Central.
   snapshot:
     runs-on: ubuntu-latest
     environment: publishing
-    if: |
-      github.event_name == 'workflow_dispatch' && inputs.target == 'snapshot'
-      || github.event_name == 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'snapshot'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The target, the version and the ref fit together
-        id: version
         run: |
           set -euo pipefail
           version="$(sed -n 's/^projectVersion=//p' gradle.properties)"
           test -n "${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "target snapshot, version ${version}, ref ${GITHUB_REF}"
           if [[ "${version}" != *-SNAPSHOT ]]; then
             echo "::error::A snapshot was asked for, but the version is ${version}."
@@ -169,25 +118,28 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
 
-  # Release, the core and the Maven plugin as one deployment to the Central Portal.
-  # Needs validate-gradle-plugin first: nothing is published before the plugin validates.
-  release-maven-central:
-    needs: validate-gradle-plugin
+  # Release, from the tag: validation, Maven Central, the Gradle Plugin Portal, in this order.
+  release:
     runs-on: ubuntu-latest
     environment: publishing
-    if: github.event_name == 'workflow_dispatch' && inputs.target == 'release-maven-central' || github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.target == 'release'
+    # the Central Portal's validation (up to 30 minutes) and publishing (up to 60), the wait for
+    # Maven Central to serve the version (up to 60) and the Plugin Portal (up to 30)
+    timeout-minutes: 200
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: The target, the version and the ref fit together
+      - name: The version and the ref fit together
         id: version
         run: |
           set -euo pipefail
           version="$(sed -n 's/^projectVersion=//p' gradle.properties)"
           test -n "${version}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "target release-maven-central, version ${version}, ref ${GITHUB_REF}"
+          echo "release, version ${version}, ref ${GITHUB_REF}"
           if [[ "${version}" == *-SNAPSHOT ]]; then
             echo "::error::A release was asked for, but the version is ${version}."
             exit 1
@@ -196,6 +148,29 @@ jobs:
             echo "::error::The release of ${version} is started on the tag v${version}; this run is on ${GITHUB_REF}."
             exit 1
           fi
+
+      - name: What is out already
+        id: served
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # served only on exactly 200: the Plugin Portal answers a file it lacks with 303 to Maven
+          # Central, which curl --fail counts as success (measured 2026-12-15 for 1.2.0)
+          served() {
+            [ "$(curl --silent --head --output /dev/null --max-time 30 --retry 3 \
+              -A "mutation-ratchet publish" --write-out '%{http_code}' "$1")" = 200 ]
+          }
+          central="https://repo1.maven.org/maven2/io/github/astrapi69/mutation-ratchet-core/${VERSION}/mutation-ratchet-core-${VERSION}.pom"
+          portal="https://plugins.gradle.org/m2/io/github/astrapi69/mutation-ratchet/io.github.astrapi69.mutation-ratchet.gradle.plugin/${VERSION}/io.github.astrapi69.mutation-ratchet.gradle.plugin-${VERSION}.pom"
+          for name in central portal; do
+            if served "${!name}"; then
+              echo "${name}=true" >> "${GITHUB_OUTPUT}"
+              echo "${name} serves ${VERSION} already, nothing is sent there again"
+            else
+              echo "${name}=false" >> "${GITHUB_OUTPUT}"
+            fi
+          done
 
       - name: Set up the JDK the build runs on
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -212,7 +187,18 @@ jobs:
       - name: Build, test and check the formatting
         run: ./gradlew build --warning-mode all
 
-      - name: Release, the core and the Maven plugin as one deployment to the Central Portal
+      - name: Validation, the Gradle plugin as the Plugin Portal would take it, nothing uploaded
+        if: steps.served.outputs.portal != 'true'
+        run: ./gradlew :mutation-ratchet-gradle-plugin:publishPlugins --validate-only
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+
+      - name: Maven Central, the core and the Maven plugin as one deployment, published once validated
+        if: steps.served.outputs.central != 'true'
         run: ./gradlew nmcpPublishAggregationToCentralPortal
         env:
           CENTRAL_PORTAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_PORTAL_TOKEN_USERNAME }}
@@ -221,60 +207,39 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
 
-  # Release, Maven Central serves the core the Gradle plugin needs.
-  release-gradle-plugin-portal:
-    needs: release-maven-central
-    runs-on: ubuntu-latest
-    environment: publishing
-    if: github.event_name == 'workflow_dispatch' && inputs.target == 'release-gradle-plugin-portal'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: The target, the version and the ref fit together
-        id: version
-        run: |
-          set -euo pipefail
-          version="$(sed -n 's/^projectVersion=//p' gradle.properties)"
-          test -n "${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "target release-gradle-plugin-portal, version ${version}, ref ${GITHUB_REF}"
-          if [[ "${version}" == *-SNAPSHOT ]]; then
-            echo "::error::A release was asked for, but the version is ${version}."
-            exit 1
-          fi
-          if [[ "${GITHUB_REF}" != "refs/tags/v${version}" ]]; then
-            echo "::error::The release of ${version} is started on the tag v${version}; this run is on ${GITHUB_REF}."
-            exit 1
-          fi
-
-      - name: Set up the JDK the build runs on
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Set up Gradle
-        # v5.0.2, not v6: from v6 the action bundles a proprietary caching component (the maintainer's decision F2, 2026-11-20).
-        # v5.0.2 lies in the range of GHSA-chpw-2mqm-95cc (fixed in 6.4.1), which affects only the two-workflow
-        # download-and-submit setup; this workflow submits no dependency graph. Do not add download-and-submit.
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-
-      - name: Build, test and check the formatting
-        run: ./gradlew build --warning-mode all
-
-      - name: Release, Maven Central serves the core the Gradle plugin needs
+      - name: Maven Central serves the core and the Maven plugin
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          base="https://repo.maven.apache.org/maven2/io/github/astrapi69/mutation-ratchet-core/${VERSION}/mutation-ratchet-core-${VERSION}"
-          for file in pom pom.asc jar jar.asc; do
-            curl --fail --silent --show-error --head --output /dev/null "${base}.${file}"
-            echo "served: ${base}.${file}"
+          served() {
+            [ "$(curl --silent --head --output /dev/null --max-time 30 --retry 3 \
+              -A "mutation-ratchet publish" --write-out '%{http_code}' "$1")" = 200 ]
+          }
+          base="https://repo1.maven.org/maven2/io/github/astrapi69"
+          files=()
+          for module in mutation-ratchet-core mutation-ratchet-maven-plugin; do
+            for extension in pom pom.asc jar jar.asc; do
+              files+=("${module}/${VERSION}/${module}-${VERSION}.${extension}")
+            done
           done
+          for attempt in $(seq 1 60); do
+            missing=0
+            for file in "${files[@]}"; do
+              served "${base}/${file}" || missing=$((missing + 1))
+            done
+            if [ "${missing}" -eq 0 ]; then
+              echo "Maven Central serves all ${#files[@]} files of ${VERSION}"
+              exit 0
+            fi
+            echo "attempt ${attempt}: Maven Central does not serve ${missing} of ${#files[@]} files yet"
+            [ "${attempt}" -eq 60 ] || sleep 60
+          done
+          echo "::error::Maven Central does not serve ${VERSION} after 60 minutes. Look at the deployment in the Central Portal, then re-run this job."
+          exit 1
 
       - name: Release, the Gradle plugin to the Gradle Plugin Portal
+        if: steps.served.outputs.portal != 'true'
         run: ./gradlew :mutation-ratchet-gradle-plugin:publishPlugins
         env:
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
@@ -282,3 +247,69 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+
+      - name: The Gradle Plugin Portal serves the Gradle plugin
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # exactly 200: a file the Portal lacks is answered with 303 to Maven Central
+          served() {
+            [ "$(curl --silent --head --output /dev/null --max-time 30 --retry 3 \
+              -A "mutation-ratchet publish" --write-out '%{http_code}' "$1")" = 200 ]
+          }
+          marker="https://plugins.gradle.org/m2/io/github/astrapi69/mutation-ratchet/io.github.astrapi69.mutation-ratchet.gradle.plugin/${VERSION}/io.github.astrapi69.mutation-ratchet.gradle.plugin-${VERSION}.pom"
+          for attempt in $(seq 1 30); do
+            if served "${marker}"; then
+              echo "the Gradle Plugin Portal serves ${VERSION}"
+              exit 0
+            fi
+            echo "attempt ${attempt}: the Gradle Plugin Portal does not serve ${VERSION} yet"
+            [ "${attempt}" -eq 30 ] || sleep 60
+          done
+          echo "::error::the Gradle Plugin Portal does not serve ${VERSION} after 30 minutes"
+          exit 1
+
+  # The tag built twice and compared with what Maven Central and the Plugin Portal now serve.
+  reproducible-build:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reproducible-build.yml
+    with:
+      ref: ${{ github.ref_name }}
+      plugin_portal: true
+
+  # A draft GitHub release for the tag, the notes taken from CHANGELOG.md.
+  draft-release:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The draft release, with the version's entry of CHANGELOG.md as its notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "v${VERSION}" > /dev/null 2>&1; then
+            echo "a release for v${VERSION} exists already, none is created"
+            exit 0
+          fi
+          notes="${RUNNER_TEMP}/notes.md"
+          # the entry is a heading "Version X.Y.Z" underlined with dashes, up to the next such heading
+          awk -v heading="Version ${VERSION}" '
+            $0 == heading { found = 1; getline; next }
+            found && /^Version [0-9]/ { exit }
+            found { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > "${notes}"
+          if ! grep -q '[^[:space:]]' "${notes}"; then
+            echo "::error::CHANGELOG.md has no entry Version ${VERSION}"
+            exit 1
+          fi
+          gh release create "v${VERSION}" --draft --verify-tag --title "v${VERSION}" --notes-file "${notes}"
+          echo "draft release v${VERSION} created; publish it by hand, with the Marketplace box ticked"

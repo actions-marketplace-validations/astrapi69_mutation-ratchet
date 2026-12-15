@@ -2,104 +2,126 @@
 
 This document describes how a new version of mutation-ratchet is published:
 
-- `io.github.astrapi69:mutation-ratchet-core` → Maven Central (Central Portal)
-- `io.github.astrapi69:mutation-ratchet-maven-plugin` → Maven Central (Central Portal)
-- `io.github.astrapi69.mutation-ratchet` → Gradle Plugin Portal
+- `io.github.astrapi69:mutation-ratchet-core` to Maven Central (Central Portal)
+- `io.github.astrapi69:mutation-ratchet-maven-plugin` to Maven Central (Central Portal)
+- `io.github.astrapi69.mutation-ratchet` to the Gradle Plugin Portal
+- the GitHub Action, by the tag itself and a GitHub release in the Marketplace
 
-Publication runs through the GitHub workflows **Release gate** and **Publish**.
-
----
-
-## Prerequisites before the release
-
-1. All work is merged into `develop`, and the CHANGELOG entry for the new version is written.
-2. A pull request from `develop` into `main` is merged. The merge commit on `main` is the release commit.
-3. `gradle.properties` holds a release version, i.e. `projectVersion=X.Y.Z` (not `-SNAPSHOT`).
-4. The tag `vX.Y.Z` does not exist yet, locally or at `origin`.
-5. The `functionalTestGradleVersions` and `functionalTestMavenVersions` in `gradle.properties` are release versions (no milestone, RC, alpha, beta, preview).
+From a finished state on `develop` to a published release the maintainer does five things: merge the release pull
+requests, start the Release gate, push the tag, approve the publishing once, and publish the draft release. Everything
+else runs in the workflow **Publish**.
 
 ---
 
-## Step 1: Run the Release gate
+## Step 1: The release commit
 
-The **Release gate** workflow (`.github/workflows/release-gate.yml`) is started manually on the merge commit on `main`:
+1. All work is merged into `develop`.
+2. A pull request into `develop` sets `projectVersion=X.Y.Z` in `gradle.properties` (not `-SNAPSHOT`) and writes the
+   entry `Version X.Y.Z` in `CHANGELOG.md`. The Maven and Gradle versions the functional tests download
+   (`functionalTestGradleVersions`, `functionalTestMavenVersions`) are release versions (no milestone, RC, alpha, beta,
+   preview).
+3. A pull request from `develop` into `main` is merged. The merge commit on `main` is the release commit.
 
-1. GitHub → Actions → **Release gate** → *Run workflow*
-2. Run on branch `main` (no tag needed).
-3. All three jobs must be green:
-   - `version` – version is a release version, tag `vX.Y.Z` is free
-   - `script` – tests of the Python script on Linux and Windows
-   - `gradle` – full build without cache, all tests, Javadoc, coverage, Java-11 class files, no snapshot and no pre-release on the runtime classpath
+## Step 2: The Release gate
 
-If a job is red, do not proceed. Fix it first, then re-run.
-
----
-
-## Step 2: Create and push the tag
-
-When the Release gate is green, the maintainer creates the tag:
+GitHub, Actions, **Release gate**, *Run workflow* on `main`, or:
 
 ```sh
-git checkout main
-git pull
-git tag vX.Y.Z
+gh workflow run release-gate.yml --ref main
+```
+
+All three jobs must be green on the release commit:
+
+- `version`: the version is a release version, the tag `vX.Y.Z` is free
+- `script`: the tests of the Python script on Linux and Windows
+- `gradle`: the full build without cache, all tests, Javadoc, coverage, Java 11 class files, no snapshot and no
+  pre-release on the runtime classpath
+
+If a job is red, do not tag. Fix it in a pull request, merge it into `main` the same way, and run the gate again.
+
+## Step 3: The tag
+
+```sh
+git fetch origin
+git tag -a vX.Y.Z -m "mutation-ratchet X.Y.Z" <the release commit on main>
 git push origin vX.Y.Z
 ```
 
-Then create a GitHub Release for the tag, with the CHANGELOG entry of the version as release notes.
+Tags are never moved or deleted. A tag that cannot be published stays, and the release goes out under the next patch
+version (1.2.0 is such a tag: its workflow could not publish it, and its changes go out as 1.2.1).
 
-**Rule:** Tags are never moved or deleted.
+## Step 4: One approval
 
-Pushing the tag `v*` starts the Publish workflow automatically (see below).
+The push of the tag starts **Publish**. Its job `release` waits in the environment `publishing` for the maintainer's
+approval: GitHub, Actions, the run of the tag, *Review deployments*, `publishing`, *Approve and deploy*. That is the
+only approval of the release. Then, on its own:
 
----
+| Order | What happens |
+|---|---|
+| 1 | Build and test from the tag. |
+| 2 | The Gradle Plugin Portal validates the Gradle plugin; nothing is uploaded. Nothing is published while the Portal would refuse the plugin. |
+| 3 | The core and the Maven plugin go to the Central Portal as one deployment. It is validated and then published by the Central Portal (`publishingType = 'AUTOMATIC'` in `build.gradle`); the task waits until it is `PUBLISHED`. |
+| 4 | The job waits until Maven Central serves the POMs, jars and signatures of both. |
+| 5 | The Gradle plugin goes to the Gradle Plugin Portal, and the job waits until the Portal serves it. |
+| 6 | **Reproducible build** builds the tag twice and compares both builds, and what Maven Central and the Plugin Portal serve. |
+| 7 | A draft GitHub release for the tag is created, with the entry `Version X.Y.Z` of `CHANGELOG.md` as its notes. |
 
-## Step 3: Publish workflow
+Required repository secrets: `CENTRAL_PORTAL_TOKEN_USERNAME` / `CENTRAL_PORTAL_TOKEN_PASSWORD` (Central Portal),
+`GPG_PRIVATE_KEY` / `GPG_PASSPHRASE` (signing; optional `GPG_KEY_ID` when the key holds a subkey alone),
+`GRADLE_PUBLISH_KEY` / `GRADLE_PUBLISH_SECRET` (Gradle Plugin Portal).
 
-The **Publish** workflow (`.github/workflows/publish.yml`) runs in the `publishing` environment. Each run waits for manual approval by the maintainer in that environment before the job starts.
+## Step 5: The GitHub release
 
-Required repository secrets:
+Open the draft release `vX.Y.Z`, tick *Publish this Action to the GitHub Marketplace*, check the notes, and publish it.
+The GitHub documentation describes the Marketplace only through that form, so the workflow leaves this step to the
+maintainer.
 
-- `CENTRAL_PORTAL_TOKEN_USERNAME` / `CENTRAL_PORTAL_TOKEN_PASSWORD` – Central Portal (Maven Central)
-- `GPG_PRIVATE_KEY` / `GPG_PASSPHRASE` – signing (optional `GPG_KEY_ID` when the key holds a subkey alone)
-- `GRADLE_PUBLISH_KEY` / `GRADLE_PUBLISH_SECRET` – Gradle Plugin Portal
+## After the release
 
-### Order after the tag push
-
-| Order | Job | What happens | Manual action needed? |
-|---|---|---|---|
-| 1 | `validate-gradle-plugin` | The Gradle plugin is validated by the Plugin Portal, nothing is uploaded. | Approval in environment `publishing` |
-| 2 | `release-maven-central` | Core + Maven plugin are uploaded as one deployment to the Central Portal and validated there. | Approval in environment `publishing`; then release the deployment **by hand in the Central Portal** |
-| 3 | `release-gradle-plugin-portal` | The Gradle plugin goes to the Plugin Portal. Runs only after Maven Central serves the version (the job checks with `curl`). | `workflow_dispatch`, target `release-gradle-plugin-portal` |
-
-Jobs 1 and 2 start automatically on the tag push, each after the `publishing` approval. Job 3 you start manually once the Central Portal has released the deployment:
-
-1. GitHub → Actions → **Publish** → *Run workflow*
-2. Target: `release-gradle-plugin-portal`
-3. Run on tag `vX.Y.Z`
-4. Approve in environment `publishing`
-
----
-
-## Step 4: After the release
-
-1. The **Reproducible build** workflow runs automatically for the tag and compares the build with what Maven Central and the Gradle Plugin Portal serve.
-2. On `develop`, bump the version to the next snapshot (`projectVersion=X.Y.(Z+1)-SNAPSHOT`) so snapshot publishes work on `develop` again.
-3. `main` stays at the release version until the next release PR.
+On `develop`, set the next snapshot version (`projectVersion=X.Y.(Z+1)-SNAPSHOT`), so that snapshot publishes work on
+`develop` again. `main` stays at the release version until the next release.
 
 ---
 
-## Why "I cannot publish"
+## When a release fails half-way
 
-Publishing is only accepted from the **tag ref** `refs/tags/vX.Y.Z`. This is checked both in the workflow step "The target, the version and the ref fit together" and in `gradle/uploads.gradle`:
+Re-run the failed job of the run, or start **Publish** on the tag with the target `release`:
+
+```sh
+gh workflow run publish.yml --ref vX.Y.Z -f target=release
+```
+
+Every step that sends something out first asks whether its repository serves the version already (an answer of
+exactly 200; the Plugin Portal answers a file it lacks with a redirect), and skips what is out. A version at Maven
+Central or the Gradle Plugin Portal is fixed once published; neither takes it a second time.
+
+One case needs a look first: when the job failed after the upload to the Central Portal (the upload step ran out of
+time, or the job waited 60 minutes for Maven Central in vain), the deployment may still be on its way. Open it in the
+Central Portal (Deployments). While it is `PUBLISHING`, wait until Maven Central serves the version, then re-run: the
+upload is skipped and the job goes on with the Gradle plugin. Only a deployment that `FAILED` is uploaded again by a
+re-run.
+
+## Why a run refuses to publish
+
+A release is uploaded only from its tag `refs/tags/vX.Y.Z`. The workflow checks that in the step "The version and the
+ref fit together", and `gradle/uploads.gradle` checks it again for every task that sends something out:
 
 ```
 A release uploads only from its tag. This build builds refs/heads/release/X.Y.Z,
 so X.Y.Z is not uploaded.
 ```
 
-If you start the Publish workflow on the **branch** `release/X.Y.Z`, then `GITHUB_REF=refs/heads/release/X.Y.Z`, not `refs/tags/vX.Y.Z`, and the upload is rejected.
+Start the release on the tag, never on a branch. A workflow started by hand runs the workflow file of the ref it is
+started on, so a tag always publishes with the workflow it was tagged with.
 
-**Solution:** Run the Publish workflow on the **tag** `vX.Y.Z` (automatically on tag push, or manually via `workflow_dispatch` on the tag). Do not start it on the release branch.
+## Rehearsing a change to the publishing
 
-A snapshot publish (`target: snapshot`) runs on `develop` instead and is a rehearsal for the release without releasing a version.
+After a change to `publish.yml` or `gradle/uploads.gradle`, run a snapshot on `develop` (a `-SNAPSHOT` version) before
+a tag depends on the change:
+
+```sh
+gh workflow run publish.yml --ref develop -f target=snapshot
+```
+
+It signs and uploads the core and the Maven plugin to the snapshot repository of Maven Central, after the same
+approval.
