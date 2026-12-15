@@ -162,7 +162,7 @@ mvn -B mutation-ratchet:check
 | --- | --- | --- |
 | `report` | `mutationRatchet.report` | `${project.build.directory}/pit-reports/mutations.xml` |
 | `baseline` | `mutationRatchet.baseline` | `${project.basedir}/mutation-baseline.txt` |
-| `strictness` | `mutationRatchet.strictness` | `strict`: `strict` fails on every difference; `lenient` fails only on a mutant that is no longer detected |
+| `strictness` | `mutationRatchet.strictness` | `strict` (fails on every difference; `lenient` fails only on a mutant that is no longer detected) |
 
 The default of `report` is where `pitest-maven` 1.30.2 writes it when its `reportsDirectory` is not set and its
 `timestampedReports` is left at false.
@@ -451,10 +451,11 @@ v1.1.0 is reproducible only in part (run 48812303723, 2026-12-11):
   language of the build (`de_DE.UTF-8` in the second), and the 3 module files, which record the size and checksums of
   those javadoc jars.
 
-Since #38 the build sets the javadoc's language. v1.2.1 is reproducible in full (run 49550297256, 2026-12-15): the
-two builds agree in 16 of 16 files, and the first build equals what Maven Central serves in all 10 files of the core
-and the Maven plugin, and what the Gradle Plugin Portal serves in the 5 files of the Gradle plugin and its marker POM,
-compared by the coordinates it declares. 1.2.0 was tagged but never published.
+Since #38 the build sets the javadoc's language. v1.2.1 is reproducible in full (the job `reproducible-build` of the
+Publish run 49550297256, 2026-12-15): the two builds agree in 16 of 16 files, and the first build equals what Maven
+Central serves in all 10 files of the core and the Maven plugin, and what the Gradle Plugin Portal serves in the 5
+files of the Gradle plugin. The Portal's own marker POM is compared by the coordinates it declares and declares the
+same. 1.2.0 was tagged but never published.
 
 ## License
 
