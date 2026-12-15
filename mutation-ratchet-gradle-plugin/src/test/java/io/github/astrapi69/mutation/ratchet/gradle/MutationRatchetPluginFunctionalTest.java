@@ -394,7 +394,7 @@ class MutationRatchetPluginFunctionalTest
 
 	@ParameterizedTest(name = "Gradle {0}")
 	@MethodSource("gradleVersions")
-	void inSeveralProjectsOneProjectFailsAndTheOthersStillRun(String gradleVersion)
+	void inSeparateCallsEachProjectPassesOrFailsOnItsOwn(String gradleVersion)
 	{
 		write("settings.gradle", "rootProject.name = 'consumer'\ninclude 'app'\ninclude 'lib'\n");
 		write("build.gradle", "");
@@ -413,6 +413,46 @@ class MutationRatchetPluginFunctionalTest
 		assertContains("no longer detected: " + MATH_LINE, lib.getOutput());
 		assertContains("ratchet: if this is the intended state, rewrite the file and commit it: "
 			+ "./gradlew :lib:mutationRatchetUpdate", lib.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void inOneCallGradleStopsAtTheFailingTaskAndDoesNotRunTheOnesAfterIt(String gradleVersion)
+	{
+		failingProjectAndPassingProject();
+
+		BuildResult build = runner(gradleVersion, ":lib:mutationRatchetCheck",
+			":app:mutationRatchetCheck").buildAndFail();
+
+		assertEquals(TaskOutcome.FAILED, build.task(":lib:mutationRatchetCheck").getOutcome());
+		assertNull(build.task(":app:mutationRatchetCheck"), build.getOutput());
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void withContinueEveryProjectRunsItsCheckAndTheBuildFails(String gradleVersion)
+	{
+		failingProjectAndPassingProject();
+
+		BuildResult build = runner(gradleVersion, "--continue", ":lib:mutationRatchetCheck",
+			":app:mutationRatchetCheck").buildAndFail();
+
+		assertEquals(TaskOutcome.FAILED, build.task(":lib:mutationRatchetCheck").getOutcome());
+		assertEquals(TaskOutcome.SUCCESS, build.task(":app:mutationRatchetCheck").getOutcome());
+		assertContains("no longer detected: " + MATH_LINE, build.getOutput());
+	}
+
+	/** Two subprojects: lib, whose check fails, and app, whose check passes */
+	private void failingProjectAndPassingProject()
+	{
+		write("settings.gradle", "rootProject.name = 'consumer'\ninclude 'app'\ninclude 'lib'\n");
+		write("build.gradle", "");
+		write("app/build.gradle", PLUGIN);
+		write("lib/build.gradle", PLUGIN);
+		place("test-weakened.xml", "lib/" + REPORT);
+		place("all-detected.baseline.txt", "lib/" + BASELINE);
+		place("all-detected.xml", "app/" + REPORT);
+		place("all-detected.baseline.txt", "app/" + BASELINE);
 	}
 
 	// with PIT in the same build
