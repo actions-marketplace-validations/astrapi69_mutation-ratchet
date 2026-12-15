@@ -243,7 +243,8 @@ Every module that names the plugin has its own `report` and `baseline`:
 ```
 
 `mvn verify` started at the root runs the check of every module that names the plugin, each against its own files.
-If one module fails, Maven reports that module's failure; the other modules still run their own checks.
+Maven stops at the first module whose check fails and skips the modules after it, as it does for any failure.
+With `mvn --fail-at-end verify` every module runs its check, and the build fails at the end with each failure.
 
 ## Usage as a Gradle plugin
 
@@ -325,7 +326,8 @@ mutationRatchet {
 ```
 
 `./gradlew :app:mutationRatchetCheck :lib:mutationRatchetCheck` runs the check of both subprojects, each against its
-own report and its own baseline file. If one subproject fails, its task fails; the other subproject's task still runs.
+own report and its own baseline file. Gradle stops at the first task that fails and does not start the tasks after
+it; with `--continue` every subproject runs its check, and the build fails at the end.
 
 A subproject that does not apply the plugin is left alone.
 
