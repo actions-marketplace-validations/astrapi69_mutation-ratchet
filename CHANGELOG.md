@@ -1,6 +1,66 @@
 ## Change log
 ----------------------
 
+Version 1.3.0
+-------------
+
+The changes since 1.2.1: `check` says when new lines differ from lines of the file only in a lambda's number, the
+Gradle plugin takes the strictness by its name without Gradle's deprecation warning, a lenient check names what it
+lets pass, and the README corrects what it said about multi-module builds. Exit codes, defaults and the format of the
+baseline file do not change. The snapshots of this cycle were published as 1.2.2-SNAPSHOT; the release is 1.3.0,
+since the line in `check` and the methods `setStrictness(String)` of the Gradle plugin are new.
+
+ADDED:
+
+- when new and detected lines differ from lines of the file that are gone or no longer detected only in a lambda's
+  number (`lambda$<method>$<n>`, also `lambda$<method>$<hash>$<n>` of a serializable lambda, in the method or the
+  description), `check` says how many in one more line after its counts: "ratchet: N new and detected differ from a
+  line of the file only in a lambda's number; javac renumbers lambdas when one is inserted or removed before others,
+  or when javac moves from 23 to 24; see which lambdas were renamed before you rewrite the file"; the script and the
+  core print the same line, the verdict and the file format do not change (#77, #79)
+- the README explains why the mutants of a lambda can show up in `check` although their code did not change: javac
+  names a lambda's method `lambda$<method>$<n>` and counts `<n>` per class (JDK 23 and older) or per enclosing method
+  name (JDK 24 and newer), so a lambda inserted or removed before others, or a move from javac 23 to 24, renames the
+  later ones; `check` then shows them as gone and new, or as no longer detected where an old name passed to another
+  lambda (#76, #79)
+
+CHANGED:
+
+- the classes of the Gradle plugin, `MutationRatchetExtension`, `MutationRatchetCheck`, `MutationRatchetUpdate` and
+  the abstract `MutationRatchetTask`, take Gradle's `ObjectFactory` in their constructor, which Gradle injects; their
+  constructors without arguments are gone, and their `getStrictness()` is no longer abstract. A build that applies the
+  plugin and sets its properties changes nothing.
+  A class of your own that extends one of the tasks declares a constructor annotated with `@Inject` that takes an
+  `ObjectFactory` and passes it on (#74, #78)
+- a release needs no approval any more: the push of the tag starts the workflow Publish, which runs the Release gate
+  on the tag first and sends nothing out unless it is green; the job that publishes no longer waits in the environment
+  `publishing` (#69)
+- RELEASING.md and the README describe the release in three steps: the go, version and tag, the draft release
+  published with the Marketplace box ticked (#69)
+
+FIXED:
+
+- a lenient check that passes with mutants gone from the report or new and detected no longer ends with "the detected
+  mutants of the report are the lines of" the file; the script and the core end every lenient check with a difference
+  with the same summary, `ratchet: lenient: N no longer detected, N gone from the report, N new and detected; only no
+  longer detected fails the check`, and the hint how to rewrite the file; exit codes unchanged. A failing lenient
+  check printed `ratchet: N regression(s) (no longer detected), ...` from the script and `ratchet: N regressions (no
+  longer detected), ...` from the core and both plugins; it prints the same summary now, so a step that searches the
+  output for "regression" finds nothing any more (#72)
+- the Gradle plugin takes `strictness = 'lenient'`, as the README writes it, without Gradle's deprecation warning
+  "Assigning String value 'lenient' to property of enum type", which Gradle 10 turns into an error; the name may be
+  in any case, `null` brings back the default, and an unknown name fails the build with "strictness must be strict or
+  lenient, not '...'"; the enum constant and a provider still work (#74)
+- the same for a strictness set on a task, `tasks.named('mutationRatchetCheck') { strictness = 'lenient' }`: no
+  deprecation warning, the same message for an unknown name, `null` brings back the extension's strictness; the
+  task's value still wins over the extension's (#78)
+- the README no longer says that the other modules or subprojects still run their checks when one fails: Maven stops
+  at the first failing module and Gradle at the first failing task; it now names `mvn --fail-at-end`, which still
+  skips the modules that depend on a failing one, and `./gradlew --continue`, and functional tests pin both ways (#73)
+- the README's examples name 1.2.1, the first published version with `strictness`; they named 1.1.0, which lacks the
+  input the README documents. The README names what Reproducible build measured for v1.2.1: reproducible in full,
+  and equal to what Maven Central and the Gradle Plugin Portal serve (#70, #71)
+
 Version 1.2.1
 -------------
 
@@ -44,7 +104,8 @@ ADDED:
 - configurable strictness for `check`: `strict` (the default, unchanged since 1.0.0) fails on every difference: no
   longer detected, gone from the report, and new and detected; `lenient` fails only on a mutant that is no longer
   detected, and reports deletions and newly detected mutants as information. Available in the core
-  (`MutationRatchet(rewriteCall, out, err, Strictness)`), the script (`--strictness lenient`), the Maven plugin
+  (`MutationRatchet(rewriteCall, out, err, Strictness)`), the script (`lenient` as a fourth argument, after the
+  baseline file), the Maven plugin
   (`mutationRatchet.strictness`), the Gradle plugin (`strictness = 'lenient'`) and the GitHub Action (`strictness`).
   (#41, #42, #45)
 - `update` writes the baseline file grouped by class: a comment line naming the class, then the mutants of that class,
@@ -52,10 +113,12 @@ ADDED:
   `check` keeps reading the file as a flat list: comment lines and empty lines are ignored, line order does not matter,
   so existing baseline files keep working without any change. Applied identically in the core and the script. (#44)
 - functional tests for multi-module Maven and Gradle builds: each module or subproject has its own `report` and
-  `baseline`, resolved relative to its own POM or build script, and a failing module does not stop the others.
-  (#46)
+  `baseline`, resolved relative to its own POM or build script. That a failing module does not stop the others holds
+  only when Maven or Gradle is told to go on, for example with `mvn --fail-at-end` or `./gradlew --continue`, and
+  Maven still skips the modules that depend on a failing one; see 1.3.0 (#46, #73)
 - README: a multi-module Maven section and a multi-module Gradle section show how each module names its own report
-  and baseline file, and how a failing module is reported while the others still run. (#46)
+  and baseline file, and how a failing module is reported; its claim that the others still run was corrected in
+  1.3.0 (#46, #73)
 - shared edge-case fixture matrix across script, core and plugins: empty reports, malformed XML, non-UTF-8 baseline
   files, pipe characters or special symbols in descriptions, and duplicate mutants; all implementations assert the
   same exit codes (0, 1, 2) and consistent diagnostic messages. The intentional difference that the Java XML parser

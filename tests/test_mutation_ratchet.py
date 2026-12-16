@@ -23,6 +23,16 @@ MUTATION = ("<mutation detected='%s' status='%s' numberOfTestsRun='1'><sourceFil
             "<indexes><index>5</index></indexes><blocks><block>0</block></blocks><killingTest/>"
             "<description>negated conditional</description></mutation>\n")
 TWICE_LINE = "org.example.Twice | limit | NegateConditionalsMutator | negated conditional"
+TOTALS = "org.example.Totals | "
+LAMBDA_MUTATION = ("<mutation detected='%s' status='%s' numberOfTestsRun='1'><sourceFile>Totals.java</sourceFile>"
+                   "<mutatedClass>org.example.Totals</mutatedClass><mutatedMethod>%s</mutatedMethod>"
+                   "<methodDescription>(I)Z</methodDescription><lineNumber>13</lineNumber>"
+                   "<mutator>org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator</mutator>"
+                   "<indexes><index>5</index></indexes><blocks><block>0</block></blocks><killingTest/>"
+                   "<description>negated conditional</description></mutation>\n")
+LAMBDA_HINT = ("ratchet: %d new and detected differ from a line of the file only in a lambda's number; "
+               "javac renumbers lambdas when one is inserted or removed before others, or when javac "
+               "moves from 23 to 24; see which lambdas were renamed before you rewrite the file")
 
 
 def read(path):
@@ -176,6 +186,64 @@ class MutationRatchetTest(unittest.TestCase):
         self.assertIn("ratchet: lenient: 2 no longer detected, 0 gone from the report, 0 new and detected; "
                       "only no longer detected fails the check\n", done.stdout)
         self.assertIn("mutation-ratchet.py update", done.stdout)
+
+    # check: lambdas that javac numbered anew (#77)
+
+    def test_check_says_how_many_new_lines_differ_from_a_line_of_the_file_only_in_a_lambdas_number(self):
+        done = self.check(fixture("lambda-renamed.xml"), fixture("lambda-renamed.baseline.txt"))
+
+        self.assertEqual(1, done.returncode)
+        self.assertIn("gone from the report: " + TOTALS + "lambda$total$0 | NegateConditionalsMutator | "
+                      "negated conditional\n", done.stdout)
+        self.assertIn("new and detected, not in the file: " + TOTALS + "lambda$total$1 | "
+                      "BooleanTrueReturnValsMutator | replaced boolean return with true for "
+                      "org/example/Totals::lambda$total$1\n", done.stdout)
+        self.assertIn("ratchet: 0 no longer detected, 2 gone from the report, 3 new and detected\n"
+                      + LAMBDA_HINT % 2 + "\n"
+                      + "ratchet: if this is the intended state, rewrite the file and commit it: ", done.stdout)
+
+    def test_lenient_check_says_it_too_and_still_succeeds(self):
+        done = self.check(fixture("lambda-renamed.xml"), fixture("lambda-renamed.baseline.txt"),
+                          strictness="lenient")
+
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("ratchet: lenient: 0 no longer detected, 2 gone from the report, 3 new and detected; "
+                      "only no longer detected fails the check\n" + LAMBDA_HINT % 2 + "\n", done.stdout)
+
+    def test_a_line_of_the_file_that_is_no_longer_detected_under_its_old_name_counts_too(self):
+        # an inserted lambda took the old name, and its mutant of the same kind survives
+        report = self.write("renamed.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mutations>\n"
+                            + LAMBDA_MUTATION % ("false", "SURVIVED", "lambda$total$0")
+                            + LAMBDA_MUTATION % ("true", "KILLED", "lambda$total$1") + "</mutations>\n")
+        baseline = self.write("renamed.txt", TOTALS + "lambda$total$0 | NegateConditionalsMutator | "
+                              "negated conditional\n")
+
+        for strictness in ("strict", "lenient"):
+            done = self.check(report, baseline, strictness=strictness)
+
+            self.assertEqual(1, done.returncode, strictness)
+            self.assertIn("no longer detected: " + TOTALS + "lambda$total$0 | ", done.stdout)
+            self.assertIn(LAMBDA_HINT % 1 + "\n", done.stdout)
+
+    def test_the_number_of_a_serializable_lambda_counts_but_not_its_hash(self):
+        def check(new_name):
+            report = self.write("serializable.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mutations>\n"
+                                + LAMBDA_MUTATION % ("true", "KILLED", new_name) + "</mutations>\n")
+            baseline = self.write("serializable.txt", TOTALS + "lambda$total$7d1a0c3e$0 | "
+                                  "NegateConditionalsMutator | negated conditional\n")
+            return self.check(report, baseline)
+
+        self.assertIn(LAMBDA_HINT % 1 + "\n", check("lambda$total$7d1a0c3e$1").stdout)
+        self.assertNotIn("a lambda's number", check("lambda$total$5b2f9e40$0").stdout)
+
+    def test_check_says_nothing_of_lambdas_when_no_line_differs_only_in_a_lambdas_number(self):
+        for report in ("new-tested-code.xml", "test-class-deleted.xml", "all-detected.xml"):
+            done = self.check(fixture(report))
+
+            self.assertNotIn("a lambda's number", done.stdout, report)
+        renamed_method = self.check(fixture("lambda-renamed.xml"), self.write("other.txt", TOTALS
+                                    + "lambda$sum$0 | NegateConditionalsMutator | negated conditional\n"))
+        self.assertNotIn("a lambda's number", renamed_method.stdout)
 
     def test_check_counts_a_mutant_that_occurs_twice_twice(self):
         baseline = self.write("twice.txt", TWICE_LINE + "\n" + TWICE_LINE + "\n")

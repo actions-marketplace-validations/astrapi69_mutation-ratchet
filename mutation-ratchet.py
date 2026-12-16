@@ -12,7 +12,8 @@ check fails with 1 when the detected mutants of the report are not exactly the l
 file, and says for every difference what it is: a mutant that is no longer detected, one that
 is gone from the report, or a new detected one the file does not hold yet. It demands
 equality, not only "nothing lost": otherwise new code would never be protected, and a removed
-line in a pull request is what the reviewer sees. check never writes.
+line in a pull request is what the reviewer sees. check never writes. When new detected lines
+differ from lines of the file only in the number javac gives a lambda, check says how many.
 
 update rewrites the file from the report. That is the deliberate act of accepting a new state.
 It writes UTF-8 with a line feed after every line, on every platform.
@@ -21,6 +22,7 @@ Both fail with 2 when they cannot do their work: a wrong call, a report or a fil
 be read, a report without mutants.
 """
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -37,6 +39,13 @@ HEADER = (
     "# are not these lines. Do not edit by hand. Rewrite with:\n"
     "# mutation-ratchet.py update <mutations.xml> <this file>\n"
 )
+# The number javac gives a lambda's method: lambda$<method>$<n>, and lambda$<method>$<hash>$<n>
+# for a serializable lambda. javac counts it per class (JDK 23 and older) or per enclosing method
+# name (JDK 24 and newer), so a lambda inserted before others renames the later ones (#77).
+LAMBDA_NUMBER = re.compile(r"(lambda\$[^ |]*?)\$[0-9]+(?![0-9A-Za-z_$])")
+LAMBDA_HINT = ("ratchet: %d new and detected differ from a line of the file only in a lambda's number; "
+               "javac renumbers lambdas when one is inserted or removed before others, or when javac "
+               "moves from 23 to 24; see which lambdas were renamed before you rewrite the file")
 
 
 def stop(message):
@@ -85,6 +94,20 @@ def load_baseline(path):
     return Counter(line for line in lines if line and not line.startswith("#"))
 
 
+def renumbered(of_the_file, new):
+    """How many new lines differ from a line of the file only in the number of a lambda.
+
+    of_the_file are the lines the check misses, gone or no longer detected. The lines are compared
+    with every lambda's number taken out; per such line, the smaller of the two counts are pairs.
+    Two lines that are the same with their numbers cannot be on both sides, so only lines with a
+    lambda pair up.
+    """
+    def without_numbers(lines):
+        return Counter(LAMBDA_NUMBER.sub(r"\1$<n>", line) for line in lines)
+    missed = without_numbers(of_the_file)
+    return sum(min(count, missed[line]) for line, count in without_numbers(new).items())
+
+
 def check(report, path, strictness="strict"):
     every, detected = load_report(report)
     baseline = load_baseline(path)
@@ -109,6 +132,9 @@ def check(report, path, strictness="strict"):
         print("ratchet: lenient: %s; only no longer detected fails the check" % counts)
     else:
         print("ratchet: %s" % counts)
+    pairs = renumbered(lost + gone, new)
+    if pairs:
+        print(LAMBDA_HINT % pairs)
     print("ratchet: if this is the intended state, rewrite the file and commit it: %s" % (REWRITE % path))
     if strictness == "lenient" and not lost:
         return 0

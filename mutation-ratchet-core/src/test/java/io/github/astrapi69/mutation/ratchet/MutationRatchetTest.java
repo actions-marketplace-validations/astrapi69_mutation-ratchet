@@ -495,6 +495,49 @@ class MutationRatchetTest
 			done.stdout());
 	}
 
+	// check: lambdas that javac numbered anew (#77)
+
+	static final String LAMBDA_HINT = "ratchet: %d new and detected differ from a line of the file "
+		+ "only in a lambda's number; javac renumbers lambdas when one is inserted or removed "
+		+ "before others, or when javac moves from 23 to 24; see which lambdas were renamed before "
+		+ "you rewrite the file\n";
+
+	@Test
+	void aCheckSaysHowManyNewLinesDifferFromALineOfTheFileOnlyInALambdasNumber()
+	{
+		Done done = Scripted.check(fixture("lambda-renamed.xml"),
+			fixture("lambda-renamed.baseline.txt"));
+
+		assertEquals(Outcome.DIFFERENT, done.outcome());
+		assertContains(
+			"ratchet: 0 no longer detected, 2 gone from the report, 3 new and detected\n"
+				+ LAMBDA_HINT.formatted(2)
+				+ "ratchet: if this is the intended state, rewrite the file and commit it: ",
+			done.stdout());
+	}
+
+	@Test
+	void aLenientCheckSaysItTooAndStillPasses()
+	{
+		Done done = Scripted.check(fixture("lambda-renamed.xml"),
+			fixture("lambda-renamed.baseline.txt"), Strictness.LENIENT);
+
+		assertEquals(Outcome.OK, done.outcome(), done.stdout() + done.stderr());
+		assertContains("ratchet: lenient: 0 no longer detected, 2 gone from the report, "
+			+ "3 new and detected; only no longer detected fails the check\n"
+			+ LAMBDA_HINT.formatted(2), done.stdout());
+	}
+
+	@Test
+	void aCheckSaysNothingOfLambdasWhenNoLineDiffersOnlyInALambdasNumber()
+	{
+		Done done = Scripted.check(fixture("new-tested-code.xml"),
+			fixture("all-detected.baseline.txt"));
+
+		assertEquals(Outcome.DIFFERENT, done.outcome());
+		assertFalse(done.stdout().contains("a lambda's number"), done.stdout());
+	}
+
 	// update
 
 	@Test

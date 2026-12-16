@@ -1,0 +1,4 @@
+# Baseline for lambda-renamed.xml: the state before a lambda was inserted before lambda$total$0
+org.example.Totals | lambda$total$0 | BooleanTrueReturnValsMutator | replaced boolean return with true for org/example/Totals::lambda$total$0
+org.example.Totals | lambda$total$0 | NegateConditionalsMutator | negated conditional
+org.example.Totals | total | MathMutator | Replaced integer addition with subtraction

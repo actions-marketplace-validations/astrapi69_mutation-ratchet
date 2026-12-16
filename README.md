@@ -245,7 +245,8 @@ Every module that names the plugin has its own `report` and `baseline`:
 
 `mvn verify` started at the root runs the check of every module that names the plugin, each against its own files.
 Maven stops at the first module whose check fails and skips the modules after it, as it does for any failure.
-With `mvn --fail-at-end verify` every module runs its check, and the build fails at the end with each failure.
+With `mvn --fail-at-end verify` every module that does not depend on a failing one runs its check, and the build
+fails at the end with each failure; Maven skips the modules that depend on a failing one.
 
 ## Usage as a Gradle plugin
 
@@ -372,6 +373,19 @@ lambda's mutants instead: it shows as `no longer detected` when that lambda's mu
 description is not detected, which fails a `lenient` check too, and it shows nothing when that mutant is detected, even
 if the renamed lambda's own mutant is no longer detected. See in the report which lambdas were renamed before you run
 `update`, then commit the file; its diff shows the renamed lines.
+
+`check` counts these pairs for you. When new and detected lines differ from lines of the file that are gone or no
+longer detected only in a lambda's number (in the `method` field or in the `description`, in both forms javac writes,
+also `lambda$<method>$<hash>$<n>` for a serializable lambda), it says how many after its counts:
+
+```text
+ratchet: 0 no longer detected, 2 gone from the report, 3 new and detected
+ratchet: 2 new and detected differ from a line of the file only in a lambda's number; javac renumbers lambdas when one is inserted or removed before others, or when javac moves from 23 to 24; see which lambdas were renamed before you rewrite the file
+```
+
+The line changes neither the verdict nor the file: `strict` still fails on every difference, `lenient` still only on
+`no longer detected`. It cannot name a loss that `check` does not print, such as the one above where an old name
+matches a detected mutant of another lambda.
 
 `update` writes the file grouped by class: a comment line naming the class, then the mutants of that class, each sorted
 by `class`, `method`, `mutator` and `description`. Running `update` twice on the same report produces byte-identical
