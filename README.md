@@ -80,6 +80,7 @@ Three steps to make every change to the detected mutants visible in a pull reque
 | A test was weakened and no longer kills a mutant | `no longer detected` | Fix the test, or accept the regression and run `update` |
 | Code was deleted and its mutants left the report | `gone from the report` | Accept the deletion and run `update` |
 | New tested code adds mutants | `new and detected` | Accept the new mutants and run `update` |
+| A lambda was inserted before others, or javac moved from JDK 23 to 24 | `gone from the report` and `new and detected` for the same mutants under new `lambda$` names | Run `update`; see [The baseline file](#the-baseline-file) |
 
 With `strictness: lenient`, `check` fails only on `no longer detected`; `gone from the report` and `new and detected`
 are reported as information but do not fail the check. That is useful during legitimate refactorings and deletions.
@@ -357,6 +358,16 @@ refuses a report with a document type declaration, which a report of PIT does no
 One line per detected mutant: `class | method | mutator | description`. The line number is left out, so that code
 moving up or down does not look like a new mutant; a mutant that occurs twice is two lines. Lines that start with `#` and
 empty lines are ignored.
+
+A mutant inside a lambda carries the name javac gives the lambda's method, `lambda$<method>$<n>`, where `<method>` is
+the enclosing method (`new` in a constructor, `static` in a static initializer). The name stands in the `method` field,
+and also in the `description` of a mutator whose description names the method, such as the return-value mutators. The
+number `<n>` comes from a counter: javac of JDK 23 and older counts the lambdas of the whole class, javac of JDK 24 and
+newer counts them per enclosing method name. A lambda inserted before others therefore renames the later ones, in the
+whole class or in the methods of that name, and so does a move from javac 23 or older to javac 24 or newer. `check`
+then reports the mutants of the renamed lambdas as `gone from the report` under their old names and as `new and
+detected` under the new ones, although their code did not change. Run `update` and commit the file; its diff shows
+the renamed lines.
 
 `update` writes the file grouped by class: a comment line naming the class, then the mutants of that class, each sorted
 by `class`, `method`, `mutator` and `description`. Running `update` twice on the same report produces byte-identical
