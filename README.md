@@ -245,7 +245,8 @@ Every module that names the plugin has its own `report` and `baseline`:
 
 `mvn verify` started at the root runs the check of every module that names the plugin, each against its own files.
 Maven stops at the first module whose check fails and skips the modules after it, as it does for any failure.
-With `mvn --fail-at-end verify` every module runs its check, and the build fails at the end with each failure.
+With `mvn --fail-at-end verify` every module that does not depend on a failing one runs its check, and the build
+fails at the end with each failure; Maven skips the modules that depend on a failing one.
 
 ## Usage as a Gradle plugin
 
