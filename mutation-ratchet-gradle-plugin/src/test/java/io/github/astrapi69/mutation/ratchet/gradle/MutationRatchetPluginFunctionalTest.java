@@ -304,6 +304,21 @@ class MutationRatchetPluginFunctionalTest
 			checked.getOutput());
 	}
 
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void aFailedCheckSaysWhenNewLinesDifferFromLinesOfTheFileOnlyInALambdasNumber(
+		String gradleVersion)
+	{
+		place("lambda-renamed.xml", REPORT);
+		place("lambda-renamed.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").buildAndFail();
+
+		assertEquals(TaskOutcome.FAILED, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("ratchet: 2 new and detected differ from a line of the file only in a "
+			+ "lambda's number; ", result.getOutput());
+	}
+
 	// strictness
 
 	@ParameterizedTest(name = "Gradle {0}")

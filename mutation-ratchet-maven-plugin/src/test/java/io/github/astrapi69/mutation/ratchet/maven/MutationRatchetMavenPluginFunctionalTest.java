@@ -385,6 +385,28 @@ class MutationRatchetMavenPluginFunctionalTest
 			checked.output());
 	}
 
+	@ParameterizedTest(name = "Maven {0}")
+	@MethodSource("mavenVersions")
+	void aFailedCheckSaysWhenNewLinesDifferFromLinesOfTheFileOnlyInALambdasNumber(
+		String mavenVersion)
+	{
+		write("pom.xml", pom(plugin("""
+			    <configuration>
+			      <report>lambda/mutations.xml</report>
+			      <baseline>config/ratchet/lambda-baseline.txt</baseline>
+			    </configuration>
+			""")));
+		place("lambda-renamed.xml", "lambda/mutations.xml");
+		mkdirs("config/ratchet");
+		place("lambda-renamed.baseline.txt", "config/ratchet/lambda-baseline.txt");
+
+		Build checked = maven(mavenVersion, "mutation-ratchet:check");
+
+		assertEquals(1, checked.exitCode(), checked.output());
+		assertContains("ratchet: 2 new and detected differ from a line of the file only in a "
+			+ "lambda's number; ", checked.output());
+	}
+
 	// where the report and the file are
 
 	@ParameterizedTest(name = "Maven {0}")
