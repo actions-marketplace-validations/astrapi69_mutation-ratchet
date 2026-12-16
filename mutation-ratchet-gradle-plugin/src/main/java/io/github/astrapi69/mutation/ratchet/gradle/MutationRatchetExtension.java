@@ -98,20 +98,6 @@ public abstract class MutationRatchetExtension
 	 */
 	public void setStrictness(String name)
 	{
-		if (name == null)
-		{
-			strictness.set((Strictness)null);
-			return;
-		}
-		for (Strictness candidate : Strictness.values())
-		{
-			if (candidate.name().equalsIgnoreCase(name))
-			{
-				strictness.set(candidate);
-				return;
-			}
-		}
-		throw new IllegalArgumentException(
-			"strictness must be strict or lenient, not '" + name + "'");
+		strictness.set(StrictnessName.of(name));
 	}
 }
