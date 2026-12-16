@@ -24,7 +24,10 @@
  */
 package io.github.astrapi69.mutation.ratchet.gradle;
 
+import javax.inject.Inject;
+
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.provider.Property;
 
 import io.github.astrapi69.mutation.ratchet.Strictness;
@@ -37,9 +40,19 @@ import io.github.astrapi69.mutation.ratchet.Strictness;
 public abstract class MutationRatchetExtension
 {
 
-	/** Made by Gradle when the plugin is applied; a build script only sets its properties */
-	public MutationRatchetExtension()
+	/** The strictness, made here and not by Gradle, because it has a setter of its own */
+	private final Property<Strictness> strictness;
+
+	/**
+	 * Made by Gradle when the plugin is applied; a build script only sets its properties
+	 *
+	 * @param objects
+	 *            Gradle's factory, which makes the property for the strictness
+	 */
+	@Inject
+	public MutationRatchetExtension(ObjectFactory objects)
 	{
+		strictness = objects.property(Strictness.class);
 	}
 
 	/**
@@ -67,5 +80,38 @@ public abstract class MutationRatchetExtension
 	 *
 	 * @return the strictness of the check
 	 */
-	public abstract Property<Strictness> getStrictness();
+	public Property<Strictness> getStrictness()
+	{
+		return strictness;
+	}
+
+	/**
+	 * Sets the strictness by its name, as a build script writes it: {@code strictness = 'lenient'}.
+	 * Without this setter Gradle turns the String into the enum itself, which it deprecates since
+	 * Gradle 8 and will refuse in Gradle 10. The case of the name does not matter; {@code null}
+	 * removes a value set before, so the default applies again.
+	 *
+	 * @param name
+	 *            {@code strict} or {@code lenient}
+	 * @throws IllegalArgumentException
+	 *             if the name is neither
+	 */
+	public void setStrictness(String name)
+	{
+		if (name == null)
+		{
+			strictness.set((Strictness)null);
+			return;
+		}
+		for (Strictness candidate : Strictness.values())
+		{
+			if (candidate.name().equalsIgnoreCase(name))
+			{
+				strictness.set(candidate);
+				return;
+			}
+		}
+		throw new IllegalArgumentException(
+			"strictness must be strict or lenient, not '" + name + "'");
+	}
 }

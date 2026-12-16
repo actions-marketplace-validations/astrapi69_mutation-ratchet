@@ -321,7 +321,8 @@ class MutationRatchetPluginFunctionalTest
 
 	@ParameterizedTest(name = "Gradle {0}")
 	@MethodSource("gradleVersions")
-	void lenientAsTheReadmeSetsItPassesWithNewDetectedMutantsButGradleWarns(String gradleVersion)
+	void lenientAsTheReadmeSetsItPassesWithNewDetectedMutantsWithoutADeprecation(
+		String gradleVersion)
 	{
 		write("build.gradle", PLUGIN + """
 			mutationRatchet {
@@ -337,8 +338,7 @@ class MutationRatchetPluginFunctionalTest
 		assertEquals(TaskOutcome.SUCCESS, result.task(":mutationRatchetCheck").getOutcome());
 		assertContains("ratchet: lenient: 0 no longer detected, 0 gone from the report",
 			result.getOutput());
-		assertContains("Assigning String value 'lenient' to property of enum type",
-			result.getOutput());
+		assertFalse(result.getOutput().toLowerCase().contains("deprecat"), result.getOutput());
 	}
 
 	@ParameterizedTest(name = "Gradle {0}")
@@ -402,7 +402,7 @@ class MutationRatchetPluginFunctionalTest
 
 	@ParameterizedTest(name = "Gradle {0}")
 	@MethodSource("gradleVersions")
-	void anUnknownStrictnessFailsTheBuild(String gradleVersion)
+	void anUnknownStrictnessFailsTheBuildAndNamesBothModes(String gradleVersion)
 	{
 		write("build.gradle", PLUGIN + """
 			mutationRatchet {
@@ -414,7 +414,7 @@ class MutationRatchetPluginFunctionalTest
 
 		BuildResult result = runner(gradleVersion, "mutationRatchetCheck").buildAndFail();
 
-		assertContains("sloppy", result.getOutput());
+		assertContains("strictness must be strict or lenient, not 'sloppy'", result.getOutput());
 	}
 
 	@ParameterizedTest(name = "Gradle {0}")
