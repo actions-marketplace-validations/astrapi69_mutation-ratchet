@@ -26,6 +26,9 @@ package io.github.astrapi69.mutation.ratchet.gradle;
 
 import java.nio.file.Path;
 
+import javax.inject.Inject;
+
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.tasks.UntrackedTask;
 
 import io.github.astrapi69.mutation.ratchet.MutationRatchet;
@@ -39,9 +42,16 @@ import io.github.astrapi69.mutation.ratchet.Outcome;
 public abstract class MutationRatchetCheck extends MutationRatchetTask
 {
 
-	/** Made by Gradle when the task is registered */
-	public MutationRatchetCheck()
+	/**
+	 * Made by Gradle when the task is registered
+	 *
+	 * @param objects
+	 *            Gradle's factory, which makes the property for the strictness
+	 */
+	@Inject
+	public MutationRatchetCheck(ObjectFactory objects)
 	{
+		super(objects);
 	}
 
 	@Override

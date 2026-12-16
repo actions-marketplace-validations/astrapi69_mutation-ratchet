@@ -32,6 +32,7 @@ import java.util.List;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
@@ -60,9 +61,18 @@ public abstract class MutationRatchetTask extends DefaultTask
 		+ "With the plugin info.solidsoft.pitest: "
 		+ "pitest { outputFormats = ['XML', 'HTML']; timestampedReports = false }";
 
-	/** For the two tasks of the plugin, which Gradle makes */
-	protected MutationRatchetTask()
+	/** The strictness, made here and not by Gradle, because it has a setter of its own */
+	private final Property<Strictness> strictness;
+
+	/**
+	 * For the two tasks of the plugin, which Gradle makes
+	 *
+	 * @param objects
+	 *            Gradle's factory, which makes the property for the strictness
+	 */
+	protected MutationRatchetTask(ObjectFactory objects)
 	{
+		strictness = objects.property(Strictness.class);
 	}
 
 	/**
@@ -94,12 +104,33 @@ public abstract class MutationRatchetTask extends DefaultTask
 	/**
 	 * How strictly a check treats the difference between the report and the baseline file:
 	 * {@link Strictness#STRICT} (the default) fails on every difference; {@link Strictness#LENIENT}
-	 * fails only on a mutant that is no longer detected.
+	 * fails only on a mutant that is no longer detected. Unless set, the strictness the extension
+	 * names
 	 *
 	 * @return the strictness of the check
 	 */
 	@Internal
-	public abstract Property<Strictness> getStrictness();
+	public Property<Strictness> getStrictness()
+	{
+		return strictness;
+	}
+
+	/**
+	 * Sets the strictness by its name, as a build script writes it:
+	 * {@code tasks.named('mutationRatchetCheck') { strictness = 'lenient' }}. Without this setter
+	 * Gradle turns the String into the enum itself, which it deprecates since Gradle 8 and will
+	 * refuse in Gradle 10. The case of the name does not matter; {@code null} removes a value set
+	 * before, so the strictness of the extension applies again.
+	 *
+	 * @param name
+	 *            {@code strict} or {@code lenient}
+	 * @throws IllegalArgumentException
+	 *             if the name is neither
+	 */
+	public void setStrictness(String name)
+	{
+		strictness.set(StrictnessName.of(name));
+	}
 
 	/** Calls the core on the report and the baseline file and ends as its outcome says */
 	@TaskAction
