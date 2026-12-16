@@ -318,6 +318,41 @@ class ConformanceWithTheScriptTest
 		assertEquals(14, mutantLines(target()).size());
 	}
 
+	// lambdas that javac numbered anew (#77)
+
+	@Test
+	void aLambdaInsertedBeforeAnother()
+	{
+		Done core = sameCheck(1, fixture("lambda-renamed.xml"),
+			fixture("lambda-renamed.baseline.txt"));
+
+		assertTrue(core.stdout().contains("ratchet: 2 new and detected differ from a line of the "
+			+ "file only in a lambda's number; "), core.stdout());
+	}
+
+	@Test
+	void linesThatDifferOnlyInALambdasNumberInEveryForm()
+	{
+		String negate = "a.NegateConditionalsMutator";
+		Path report = file("report.xml", document(
+			mutation(false, "org.example.Totals", "lambda$total$0", negate, "negated conditional"),
+			mutation(true, "org.example.Totals", "lambda$total$1", negate, "negated conditional"),
+			mutation(true, "org.example.Totals", "lambda$total$7d1a0c3e$1", negate,
+				"negated conditional"),
+			mutation(true, "org.example.Totals", "lambda$sum$1", negate, "negated conditional")));
+		Path baseline = file("mutation-baseline.txt",
+			"org.example.Totals | lambda$total$0 | NegateConditionalsMutator | negated conditional\n"
+				+ "org.example.Totals | lambda$total$7d1a0c3e$0 | NegateConditionalsMutator | "
+				+ "negated conditional\n"
+				+ "org.example.Totals | lambda$static$0 | NegateConditionalsMutator | "
+				+ "negated conditional\n");
+
+		Done core = sameCheck(1, report, baseline);
+
+		assertTrue(core.stdout().contains("ratchet: 2 new and detected differ from a line of the "
+			+ "file only in a lambda's number; "), core.stdout());
+	}
+
 	// the numbers
 
 	@ParameterizedTest

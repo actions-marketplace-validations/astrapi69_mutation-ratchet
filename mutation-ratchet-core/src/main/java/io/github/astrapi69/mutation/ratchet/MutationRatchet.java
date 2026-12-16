@@ -43,6 +43,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import javax.xml.parsers.ParserConfigurationException;
 
@@ -86,6 +87,21 @@ public final class MutationRatchet
 		"# mutation-ratchet (https://github.com/astrapi69/mutation-ratchet) fails when the detected"
 			+ " mutants of a run",
 		"# are not these lines. Do not edit by hand. Rewrite with:");
+
+	/**
+	 * The number javac gives a lambda's method: {@code lambda$<method>$<n>}, and
+	 * {@code lambda$<method>$<hash>$<n>} for a serializable lambda. javac counts it per class (JDK
+	 * 23 and older) or per enclosing method name (JDK 24 and newer), so a lambda inserted before
+	 * others renames the later ones (#77). The same expression as in the script
+	 */
+	private static final Pattern LAMBDA_NUMBER = Pattern
+		.compile("(lambda\\$[^ |]*?)\\$[0-9]+(?![0-9A-Za-z_$])");
+
+	/** Said after the counts when new lines differ from lines of the file only in that number */
+	private static final String LAMBDA_HINT = " new and detected differ from a line of the file "
+		+ "only in a lambda's number; javac renumbers lambdas when one is inserted or removed "
+		+ "before others, or when javac moves from 23 to 24; see which lambdas were renamed before "
+		+ "you rewrite the file";
 
 	private final UnaryOperator<String> rewriteCall;
 
@@ -309,6 +325,13 @@ public final class MutationRatchet
 		{
 			out.accept("ratchet: " + counts);
 		}
+		List<String> missed = new ArrayList<>(lost);
+		missed.addAll(gone);
+		int renumbered = renumbered(missed, added);
+		if (renumbered > 0)
+		{
+			out.accept("ratchet: " + renumbered + LAMBDA_HINT);
+		}
 		out.accept("ratchet: if this is the intended state, rewrite the file and commit it: "
 			+ rewriteCall.apply(path.toString()));
 		if (strictness == Strictness.LENIENT && lost.isEmpty())
@@ -316,6 +339,39 @@ public final class MutationRatchet
 			return Outcome.OK;
 		}
 		return Outcome.DIFFERENT;
+	}
+
+	/**
+	 * How many new lines differ from a line of the file only in the number of a lambda. The lines
+	 * are compared with every lambda's number taken out; per such line, the smaller of the two
+	 * counts are pairs. Two lines that are the same with their numbers cannot be on both sides, so
+	 * only lines with a lambda pair up
+	 *
+	 * @param missed
+	 *            the lines of the file the check misses, gone or no longer detected
+	 * @param added
+	 *            the new and detected lines
+	 * @return the number of pairs
+	 */
+	static int renumbered(List<String> missed, List<String> added)
+	{
+		Map<String, Integer> ofTheFile = withoutLambdaNumbers(missed);
+		int pairs = 0;
+		for (Map.Entry<String, Integer> line : withoutLambdaNumbers(added).entrySet())
+		{
+			pairs += Math.min(line.getValue(), ofTheFile.getOrDefault(line.getKey(), 0));
+		}
+		return pairs;
+	}
+
+	private static Map<String, Integer> withoutLambdaNumbers(List<String> lines)
+	{
+		Map<String, Integer> counted = new HashMap<>();
+		for (String line : lines)
+		{
+			counted.merge(LAMBDA_NUMBER.matcher(line).replaceAll("$1\\$<n>"), 1, Integer::sum);
+		}
+		return counted;
 	}
 
 	private void print(String label, List<String> lines)
