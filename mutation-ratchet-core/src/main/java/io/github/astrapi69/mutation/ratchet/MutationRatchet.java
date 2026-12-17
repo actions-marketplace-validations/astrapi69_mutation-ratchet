@@ -32,10 +32,12 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.SortedSet;
@@ -67,10 +69,11 @@ import org.xml.sax.SAXParseException;
  * <p>
  * Both do what the script {@code mutation-ratchet.py} of this project does, and the tests of this
  * module hold the two against each other: the same outcome, the same lines printed, the same file
- * written, so that a file written by one is read by the other. The core's own are the reason it
- * gives after a path when it cannot read or write, the encodings of a report that the JDK's parser
- * reads beyond those the script reads, and that it refuses a report with a document type
- * declaration, which a report of PIT does not have.
+ * written, so that a file written by one is read by the other, and the same job summary (see
+ * {@link #withJobSummary(Path)}). The core's own are the reason it gives after a path when it
+ * cannot read or write, the encodings of a report that the JDK's parser reads beyond those the
+ * script reads, and that it refuses a report with a document type declaration, which a report of
+ * PIT does not have.
  * <p>
  * An instance keeps no state of a call and can be used for any number of calls
  */
@@ -103,6 +106,15 @@ public final class MutationRatchet
 		+ "before others, or when javac moves from 23 to 24; see which lambdas were renamed before "
 		+ "you rewrite the file";
 
+	/**
+	 * The rows of the table in the job summary; GitHub takes at most 1 MiB of summary per step, and
+	 * the log holds every row (#75)
+	 */
+	private static final int SUMMARY_ROWS = 200;
+
+	/** The change of a mutant that fails a lenient check too */
+	private static final String NO_LONGER_DETECTED = "no longer detected";
+
 	private final UnaryOperator<String> rewriteCall;
 
 	private final Consumer<String> out;
@@ -111,6 +123,9 @@ public final class MutationRatchet
 
 	/** Whether only a regression fails the check, or every difference */
 	private final Strictness strictness;
+
+	/** The file the job summary is appended to, null for none */
+	private final Path jobSummary;
 
 	/**
 	 * A ratchet that prints to the given places and names the given call for a rewrite, with the
@@ -160,10 +175,37 @@ public final class MutationRatchet
 	public MutationRatchet(UnaryOperator<String> rewriteCall, Consumer<String> out,
 		Consumer<String> err, Strictness strictness)
 	{
+		this(rewriteCall, out, err, strictness, null);
+	}
+
+	private MutationRatchet(UnaryOperator<String> rewriteCall, Consumer<String> out,
+		Consumer<String> err, Strictness strictness, Path jobSummary)
+	{
 		this.rewriteCall = Objects.requireNonNull(rewriteCall, "rewriteCall");
 		this.out = Objects.requireNonNull(out, "out");
 		this.err = Objects.requireNonNull(err, "err");
 		this.strictness = Objects.requireNonNull(strictness, "strictness");
+		this.jobSummary = jobSummary;
+	}
+
+	/**
+	 * A ratchet like this one that also appends a short Markdown section to the given file, the job
+	 * summary of GitHub Actions: check its counts and a table of the changed mutants, at most 200
+	 * rows, update the number of lines it wrote. The section is the one the script writes when
+	 * {@code GITHUB_STEP_SUMMARY} names a file, and a build tool that runs in GitHub Actions passes
+	 * that file here. A summary that cannot be written is said on the error output and changes
+	 * neither the outcome nor the lines printed. This ratchet stays as it is
+	 *
+	 * @param jobSummary
+	 *            the file to append to, which need not exist yet; its directory has to
+	 * @return a new ratchet that writes the job summary
+	 * @throws NullPointerException
+	 *             if the file is null
+	 */
+	public MutationRatchet withJobSummary(Path jobSummary)
+	{
+		return new MutationRatchet(rewriteCall, out, err, strictness,
+			Objects.requireNonNull(jobSummary, "jobSummary"));
 	}
 
 	/**
@@ -220,6 +262,9 @@ public final class MutationRatchet
 			write(mutants, baseline);
 			out.accept(
 				nameOf(baseline) + ": written with " + mutants.found() + " detected mutants");
+			summarise("### Mutation ratchet: update\n\n" + counted(mutants) + ". "
+				+ span(nameOf(baseline)) + " written with " + mutants.found()
+				+ " detected mutants.\n\n");
 			return Outcome.OK;
 		}
 		catch (CannotWork reason)
@@ -243,11 +288,16 @@ public final class MutationRatchet
 		{
 			throw new CannotWork("the report " + path + " holds no mutants: nothing to compare");
 		}
+		out.accept("report: " + counted(report));
+		return report;
+	}
+
+	/** The words that count the mutants of a report: how many of how many are detected */
+	private static String counted(PitReport report)
+	{
 		// half to the even number, as round() of the script
 		long percent = (long)Math.rint(100.0 * report.found() / report.total());
-		out.accept("report: " + report.found() + " of " + report.total() + " mutants detected ("
-			+ percent + "%)");
-		return report;
+		return report.found() + " of " + report.total() + " mutants detected (" + percent + "%)";
 	}
 
 	/** The lines of the file that name a mutant, each with the number of times it stands there */
@@ -307,12 +357,17 @@ public final class MutationRatchet
 			added.addAll(
 				Collections.nCopies(Math.max(detected - baseline.getOrDefault(line, 0), 0), line));
 		}
-		print("no longer detected", lost);
+		print(NO_LONGER_DETECTED, lost);
 		print("gone from the report", gone);
 		print("new and detected, not in the file", added);
+		String heading = "### Mutation ratchet: check, "
+			+ strictness.name().toLowerCase(Locale.ROOT) + "\n\n" + counted(report) + ". ";
 		if (lost.isEmpty() && gone.isEmpty() && added.isEmpty())
 		{
 			out.accept("ratchet: the detected mutants of the report are the lines of " + name);
+			summarise(
+				heading + "No difference: the detected mutants of the report are the lines of "
+					+ span(name) + ".\n\n");
 			return Outcome.OK;
 		}
 		String counts = lost.size() + " no longer detected, " + gone.size()
@@ -332,13 +387,120 @@ public final class MutationRatchet
 		{
 			out.accept("ratchet: " + renumbered + LAMBDA_HINT);
 		}
-		out.accept("ratchet: if this is the intended state, rewrite the file and commit it: "
-			+ rewriteCall.apply(path.toString()));
+		String rewrite = rewriteCall.apply(path.toString());
+		out.accept(
+			"ratchet: if this is the intended state, rewrite the file and commit it: " + rewrite);
+		if (jobSummary != null)
+		{
+			StringBuilder text = new StringBuilder(heading).append(counts);
+			if (strictness == Strictness.LENIENT)
+			{
+				text.append("; only no longer detected fails the check");
+			}
+			text.append(".\n\n");
+			if (renumbered > 0)
+			{
+				text.append(renumbered).append(LAMBDA_HINT).append(".\n\n");
+			}
+			text.append("| Change | Class | Method | Mutator | Description |\n")
+				.append("| --- | --- | --- | --- | --- |\n");
+			List<String[]> rows = new ArrayList<>();
+			lost.forEach(line -> rows.add(new String[] { NO_LONGER_DETECTED, line }));
+			gone.forEach(line -> rows.add(new String[] { "gone from the report", line }));
+			added.forEach(line -> rows.add(new String[] { "new and detected", line }));
+			for (String[] row : rows.subList(0, Math.min(rows.size(), SUMMARY_ROWS)))
+			{
+				text.append("| ").append(row[0]);
+				if (strictness == Strictness.LENIENT && !NO_LONGER_DETECTED.equals(row[0]))
+				{
+					text.append(" (information)");
+				}
+				for (String field : fieldsOf(row[1]))
+				{
+					text.append(" | ").append(cell(field));
+				}
+				text.append(" |\n");
+			}
+			if (rows.size() > SUMMARY_ROWS)
+			{
+				text.append("\nand ").append(rows.size() - SUMMARY_ROWS)
+					.append(" more, see the step log.\n");
+			}
+			text.append("\nIf this is the intended state, rewrite the file and commit it: ")
+				.append(span(rewrite)).append(".\n\n");
+			summarise(text.toString());
+		}
 		if (strictness == Strictness.LENIENT && lost.isEmpty())
 		{
 			return Outcome.OK;
 		}
 		return Outcome.DIFFERENT;
+	}
+
+	/**
+	 * The four fields of a mutant line, class, method, mutator and description, as the script
+	 * splits it: at the first three pipes, so that a pipe in the description stays in it, each
+	 * field without white space at its ends, and empty fields where the line has fewer
+	 */
+	static List<String> fieldsOf(String line)
+	{
+		List<String> fields = new ArrayList<>();
+		for (String field : line.split("\\|", 4))
+		{
+			fields.add(PythonText.strip(field));
+		}
+		while (fields.size() < 4)
+		{
+			fields.add("");
+		}
+		return fields;
+	}
+
+	/**
+	 * The text as a Markdown code span, which GitHub renders as it is: no mention, emoji, link or
+	 * math. The fence is one backtick longer than the longest run of backticks in the text, with a
+	 * space inside it where the text starts or ends with a backtick. No text is no span
+	 */
+	static String span(String text)
+	{
+		if (text.isEmpty())
+		{
+			return "";
+		}
+		int longest = 0;
+		int run = 0;
+		for (int at = 0; at < text.length(); at++)
+		{
+			run = text.charAt(at) == '`' ? run + 1 : 0;
+			longest = Math.max(longest, run);
+		}
+		String fence = "`".repeat(longest + 1);
+		String pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+		return fence + pad + text + pad + fence;
+	}
+
+	/** The text as a cell of a table: a code span with every pipe escaped, as GFM tables need it */
+	static String cell(String text)
+	{
+		return span(text.replace("|", "\\|"));
+	}
+
+	/** Appends the text to the job summary, if there is one */
+	private void summarise(String text)
+	{
+		if (jobSummary == null)
+		{
+			return;
+		}
+		try
+		{
+			Files.write(jobSummary, text.getBytes(StandardCharsets.UTF_8),
+				StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+		}
+		catch (IOException e)
+		{
+			err.accept("cannot write the job summary " + jobSummary + ": " + reasonOf(e));
+		}
 	}
 
 	/**
