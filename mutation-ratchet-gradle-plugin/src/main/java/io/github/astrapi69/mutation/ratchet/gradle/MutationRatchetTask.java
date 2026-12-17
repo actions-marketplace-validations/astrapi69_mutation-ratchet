@@ -142,9 +142,17 @@ public abstract class MutationRatchetTask extends DefaultTask
 		Strictness strictness = getStrictness().get();
 		List<String> printed = new ArrayList<>();
 		List<String> failed = new ArrayList<>();
+		// the job summary of GitHub Actions: read when the task runs, since every step of a job
+		// has a file of its own and a stored configuration must not keep an earlier one
 		Outcome outcome = call(
-			new MutationRatchet(path -> rewriteCall, printed::add, failed::add, strictness), report,
-			baseline);
+			new MutationRatchet(path -> rewriteCall, printed::add, failed::add, strictness)
+				.withJobSummaryFrom(System.getenv()),
+			report, baseline);
+		if (outcome != Outcome.CANNOT_WORK)
+		{
+			// a job summary that could not be written, which changes nothing else
+			failed.forEach(line -> getLogger().warn(line));
+		}
 		if (outcome == Outcome.DIFFERENT)
 		{
 			printed.forEach(line -> getLogger().error(line));
