@@ -30,6 +30,7 @@ import static io.github.astrapi69.mutation.ratchet.Scripted.read;
 import static io.github.astrapi69.mutation.ratchet.Scripted.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +41,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -803,6 +805,30 @@ class MutationRatchetTest
 		assertTrue(Files.exists(summary()));
 	}
 
+	@Test
+	void withJobSummaryFromTakesTheFileThatGitHubActionsNames()
+	{
+		MutationRatchet ratchet = new MutationRatchet(path -> path, line -> {
+		}, line -> {
+		}).withJobSummaryFrom(Map.of("GITHUB_STEP_SUMMARY", summary().toString(), "OTHER", "x"));
+
+		ratchet.check(fixture("all-detected.xml"), baseline);
+
+		assertTrue(read(summary()).startsWith("### Mutation ratchet: check, strict\n\n"),
+			read(summary()));
+	}
+
+	@Test
+	void withJobSummaryFromWritesNoneWithoutTheVariableOrWithAnEmptyOne()
+	{
+		MutationRatchet ratchet = new MutationRatchet(path -> path, line -> {
+		}, line -> {
+		});
+
+		assertSame(ratchet, ratchet.withJobSummaryFrom(Map.of()));
+		assertSame(ratchet, ratchet.withJobSummaryFrom(Map.of("GITHUB_STEP_SUMMARY", "")));
+	}
+
 	// what a caller has to give
 
 	@Test
@@ -826,6 +852,7 @@ class MutationRatchetTest
 		});
 
 		assertThrows(NullPointerException.class, () -> ratchet.withJobSummary(null));
+		assertThrows(NullPointerException.class, () -> ratchet.withJobSummaryFrom(null));
 	}
 
 	@Test
