@@ -85,6 +85,9 @@ class MutationRatchetMavenPluginFunctionalTest
 	static final String MATH_LINE = "io.github.astrapi69.mutantenjagd.PriceCalculator | total | "
 		+ "MathMutator | Replaced integer multiplication with division";
 
+	/** The variable through which GitHub Actions names the file of a step's job summary */
+	static final String SUMMARY = "GITHUB_STEP_SUMMARY";
+
 	/** The goal check as part of the build, in the phase its descriptor names */
 	static final String BOUND_TO_THE_BUILD = """
 		        <executions>
@@ -270,6 +273,47 @@ class MutationRatchetMavenPluginFunctionalTest
 		assertContains("# are not these lines. Do not edit by hand. Rewrite with:\n"
 			+ "# mvn mutation-ratchet:update\n", read(baseline));
 		assertEquals(0, checked.exitCode(), checked.output());
+	}
+
+	// the job summary of GitHub Actions (#75)
+
+	@ParameterizedTest(name = "Maven {0}")
+	@MethodSource("mavenVersions")
+	void inGitHubActionsCheckAndUpdateWriteTheJobSummary(String mavenVersion)
+	{
+		place("test-weakened.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+		Path summary = project.resolve("step-summary.md");
+
+		Build checked = maven(summary, mavenVersion, "mutation-ratchet:check");
+		Build updated = maven(summary, mavenVersion, "mutation-ratchet:update");
+
+		assertEquals(1, checked.exitCode(), checked.output());
+		assertEquals(0, updated.exitCode(), updated.output());
+		String text = read(summary);
+		assertTrue(text.startsWith("### Mutation ratchet: check, strict\n\n"
+			+ "14 of 15 mutants detected (93%). 1 no longer detected, 0 gone from the report, "
+			+ "0 new and detected.\n\n"), text);
+		assertContains(
+			"| no longer detected | `io.github.astrapi69.mutantenjagd.PriceCalculator` "
+				+ "| `total` | `MathMutator` | `Replaced integer multiplication with division` |\n",
+			text);
+		assertContains("rewrite the file and commit it: `mvn mutation-ratchet:update`.\n\n"
+			+ "### Mutation ratchet: update\n\n14 of 15 mutants detected (93%). "
+			+ "`mutation-baseline.txt` written with 14 detected mutants.\n\n", text);
+	}
+
+	@ParameterizedTest(name = "Maven {0}")
+	@MethodSource("mavenVersions")
+	void aJobSummaryThatCannotBeWrittenIsAWarningAndLeavesTheResultAsItIs(String mavenVersion)
+	{
+		place("all-detected.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		Build build = maven(project, mavenVersion, "mutation-ratchet:check");
+
+		assertEquals(0, build.exitCode(), build.output());
+		assertContains("[WARNING] cannot write the job summary " + project + ": ", build.output());
 	}
 
 	// what cannot work
@@ -806,6 +850,16 @@ class MutationRatchetMavenPluginFunctionalTest
 	/** Starts Maven in the project, in batch mode, and waits for its end */
 	private Build maven(String mavenVersion, String... arguments)
 	{
+		return maven(null, mavenVersion, arguments);
+	}
+
+	/**
+	 * Starts Maven with the job summary in the given file, or none where it is null. GitHub Actions
+	 * sets GITHUB_STEP_SUMMARY for every step, the one that runs these tests included; Maven gets
+	 * the environment without it, so that no test writes to the summary of that job
+	 */
+	private Build maven(Path summary, String mavenVersion, String... arguments)
+	{
 		Path home = Path.of(System.getProperty("functionalTestMavenDistributions"),
 			"apache-maven-" + mavenVersion);
 		// through sh: whether the unpacked script may be executed does not matter then
@@ -819,8 +873,12 @@ class MutationRatchetMavenPluginFunctionalTest
 			ProcessBuilder builder = new ProcessBuilder(command).directory(project.toFile())
 				.redirectErrorStream(true).redirectOutput(log.toFile());
 			Map<String, String> environment = builder.environment();
-			environment.keySet()
-				.removeIf(name -> name.startsWith("MAVEN_") || name.equals("M2_HOME"));
+			environment.keySet().removeIf(name -> name.startsWith("MAVEN_")
+				|| name.equals("M2_HOME") || name.equals(SUMMARY));
+			if (summary != null)
+			{
+				environment.put(SUMMARY, summary.toString());
+			}
 			// Maven on the JDK of the tests, without the files of the person who runs them
 			environment.put("JAVA_HOME", System.getProperty("java.home"));
 			environment.put("MAVEN_SKIP_RC", "true");

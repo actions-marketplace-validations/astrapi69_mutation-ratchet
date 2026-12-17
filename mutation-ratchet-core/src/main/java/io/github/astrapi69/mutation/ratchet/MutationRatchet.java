@@ -112,6 +112,9 @@ public final class MutationRatchet
 	 */
 	private static final int SUMMARY_ROWS = 200;
 
+	/** The variable through which GitHub Actions names the file of a step's job summary */
+	private static final String JOB_SUMMARY = "GITHUB_STEP_SUMMARY";
+
 	/** The change of a mutant that fails a lenient check too */
 	private static final String NO_LONGER_DETECTED = "no longer detected";
 
@@ -206,6 +209,26 @@ public final class MutationRatchet
 	{
 		return new MutationRatchet(rewriteCall, out, err, strictness,
 			Objects.requireNonNull(jobSummary, "jobSummary"));
+	}
+
+	/**
+	 * A ratchet like this one that writes the job summary to the file that
+	 * {@code GITHUB_STEP_SUMMARY} names in the given environment, as GitHub Actions sets it for
+	 * every step; this ratchet itself where the variable is missing or empty, as outside GitHub
+	 * Actions. The rule is the script's, and the plugins pass {@link System#getenv()} when their
+	 * task or goal runs
+	 *
+	 * @param environment
+	 *            the environment variables
+	 * @return a ratchet that writes the job summary where the variable names a file
+	 * @throws NullPointerException
+	 *             if the environment is null
+	 * @see #withJobSummary(Path)
+	 */
+	public MutationRatchet withJobSummaryFrom(Map<String, String> environment)
+	{
+		String file = Objects.requireNonNull(environment, "environment").get(JOB_SUMMARY);
+		return file == null || file.isEmpty() ? this : withJobSummary(Path.of(file));
 	}
 
 	/**

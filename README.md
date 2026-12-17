@@ -463,7 +463,12 @@ is, without turning a part of it into a mention, a link or math.
 The script writes the section whenever the variable `GITHUB_STEP_SUMMARY` names a file, which GitHub Actions sets for
 every step; elsewhere, in a local run or another CI, nothing changes. A summary that cannot be written is said on
 standard error and changes neither the exit code nor the log. The Java library writes the same section through
-`MutationRatchet.withJobSummary(Path)`; the Maven and Gradle plugins do not pass it a file yet.
+`MutationRatchet.withJobSummary(Path)`, or `withJobSummaryFrom(System.getenv())` for the file of the variable.
+
+The Maven and the Gradle plugin write it too when the build runs in GitHub Actions: they read the variable when the
+goal or the task runs, so a stored Gradle configuration does not keep the file of an earlier step. Their section
+names their own call for a rewrite, as their log does. In a multi-module build every module or subproject that runs the check adds
+its own section. A summary they cannot write is a warning in the log of the build.
 
 One limit stays: the file holds detected mutants only. New code without a test produces mutants that were never
 detected, and the ratchet says nothing about them. That stays the job of a threshold; the ratchet complements it.
