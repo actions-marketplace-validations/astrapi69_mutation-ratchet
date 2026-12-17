@@ -37,7 +37,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -71,6 +73,9 @@ class MutationRatchetPluginFunctionalTest
 	/** The mutant that the report test-weakened.xml no longer holds as a detected one */
 	static final String MATH_LINE = "io.github.astrapi69.mutantenjagd.PriceCalculator | total | "
 		+ "MathMutator | Replaced integer multiplication with division";
+
+	/** The variable through which GitHub Actions names the file of a step's job summary */
+	static final String SUMMARY = "GITHUB_STEP_SUMMARY";
 
 	@TempDir
 	File project;
@@ -810,6 +815,73 @@ class MutationRatchetPluginFunctionalTest
 		assertEquals(mutantLines(fixture("new-tested-code.baseline.txt")), mutantLines(baseline));
 	}
 
+	// the job summary of GitHub Actions (#75)
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void inGitHubActionsCheckAndUpdateWriteTheJobSummary(String gradleVersion)
+	{
+		place("test-weakened.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+		Path summary = project.toPath().resolve("step-summary.md");
+
+		runner(gradleVersion, summary, "mutationRatchetCheck").buildAndFail();
+		runner(gradleVersion, summary, "mutationRatchetUpdate").build();
+
+		String text = read(summary);
+		assertTrue(text.startsWith("### Mutation ratchet: check, strict\n\n"
+			+ "14 of 15 mutants detected (93%). 1 no longer detected, 0 gone from the report, "
+			+ "0 new and detected.\n\n"), text);
+		assertContains(
+			"| no longer detected | `io.github.astrapi69.mutantenjagd.PriceCalculator` "
+				+ "| `total` | `MathMutator` | `Replaced integer multiplication with division` |\n",
+			text);
+		assertContains("rewrite the file and commit it: `./gradlew mutationRatchetUpdate`.\n\n"
+			+ "### Mutation ratchet: update\n\n14 of 15 mutants detected (93%). "
+			+ "`mutation-baseline.txt` written with 14 detected mutants.\n\n", text);
+	}
+
+	/**
+	 * The variable is read when the task runs, not when the build is configured: GitHub Actions
+	 * names another file for every step, and a stored configuration must not keep the first
+	 */
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void withAStoredConfigurationTheJobSummaryIsTheFileOfTheRun(String gradleVersion)
+	{
+		place("all-detected.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+		Path first = project.toPath().resolve("first-step.md");
+		Path second = project.toPath().resolve("second-step.md");
+
+		runner(gradleVersion, first, "mutationRatchetCheck", "--configuration-cache").build();
+		BuildResult again = runner(gradleVersion, second, "mutationRatchetCheck",
+			"--configuration-cache").build();
+
+		assertContains("Reusing configuration cache.", again.getOutput());
+		for (Path summary : List.of(first, second))
+		{
+			assertEquals("### Mutation ratchet: check, strict\n\n15 of 15 mutants detected (100%). "
+				+ "No difference: the detected mutants of the report are the lines of "
+				+ "`mutation-baseline.txt`.\n\n", read(summary));
+		}
+	}
+
+	@ParameterizedTest(name = "Gradle {0}")
+	@MethodSource("gradleVersions")
+	void aJobSummaryThatCannotBeWrittenIsAWarningAndLeavesTheResultAsItIs(String gradleVersion)
+	{
+		place("all-detected.xml", REPORT);
+		place("all-detected.baseline.txt", BASELINE);
+
+		BuildResult result = runner(gradleVersion, project.toPath(), "mutationRatchetCheck")
+			.build();
+
+		assertEquals(TaskOutcome.SUCCESS, result.task(":mutationRatchetCheck").getOutcome());
+		assertContains("cannot write the job summary " + project.toPath() + ": ",
+			result.getOutput());
+	}
+
 	// how a person finds the tasks
 
 	@ParameterizedTest(name = "Gradle {0}")
@@ -824,9 +896,27 @@ class MutationRatchetPluginFunctionalTest
 
 	private GradleRunner runner(String gradleVersion, String... arguments)
 	{
+		return runner(gradleVersion, (Path)null, arguments);
+	}
+
+	/**
+	 * A build whose tasks write the job summary to the given file, or none where it is null. GitHub
+	 * Actions sets GITHUB_STEP_SUMMARY for every step, the one that runs these tests included; the
+	 * build gets the environment of this JVM without it, so that no test writes to the summary of
+	 * that job
+	 */
+	private GradleRunner runner(String gradleVersion, Path summary, String... arguments)
+	{
 		coverage(gradleVersion, Arrays.asList(arguments).contains("--configuration-cache"));
+		Map<String, String> environment = new HashMap<>(System.getenv());
+		environment.remove(SUMMARY);
+		if (summary != null)
+		{
+			environment.put(SUMMARY, summary.toString());
+		}
 		return GradleRunner.create().withProjectDir(project).withGradleVersion(gradleVersion)
-			.withPluginClasspath().withArguments(arguments).forwardOutput();
+			.withPluginClasspath().withEnvironment(environment).withArguments(arguments)
+			.forwardOutput();
 	}
 
 	/**

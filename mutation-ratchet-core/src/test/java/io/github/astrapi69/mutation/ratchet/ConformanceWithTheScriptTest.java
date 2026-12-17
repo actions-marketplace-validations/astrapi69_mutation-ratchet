@@ -31,6 +31,7 @@ import static io.github.astrapi69.mutation.ratchet.Scripted.write;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -40,7 +41,9 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -68,7 +71,15 @@ class ConformanceWithTheScriptTest
 
 	/** The reason of an error message: what follows the path of the report or of the file */
 	static final Pattern REASON = Pattern.compile(
-		"^(cannot (?:read|write) the (?:report|baseline file) .*?): .*$", Pattern.MULTILINE);
+		"^(cannot (?:read|write) the (?:report|baseline file|job summary) .*?): .*$",
+		Pattern.MULTILINE);
+
+	/**
+	 * The variable through which GitHub Actions names the file of a step's job summary. It is set
+	 * for every step, the one that runs these tests included, so the script runs without it unless
+	 * a test gives a summary
+	 */
+	static final String SUMMARY = "GITHUB_STEP_SUMMARY";
 
 	/**
 	 * Code points that one side or the other could take for white space, and some that only look
@@ -91,15 +102,33 @@ class ConformanceWithTheScriptTest
 	record Run(int exitCode, String stdout, String stderr) {
 	}
 
-	Run script(String mode, Path report, Path baseline)
+	/** A run of the script; what follows the file, such as the strictness, comes after it */
+	Run script(String mode, Path report, Path baseline, String... more)
+	{
+		return script(null, mode, report, baseline, more);
+	}
+
+	/**
+	 * A run of the script that writes its job summary to the given file, or none where the file is
+	 * null
+	 */
+	Run script(Path summary, String mode, Path report, Path baseline, String... more)
 	{
 		try
 		{
 			Path stdout = Files.createTempFile(directory, "stdout", ".txt");
 			Path stderr = Files.createTempFile(directory, "stderr", ".txt");
-			Process process = new ProcessBuilder("python3", "-I", "-X", "utf8", SCRIPT.toString(),
-				mode, report.toString(), baseline.toString()).redirectOutput(stdout.toFile())
-					.redirectError(stderr.toFile()).start();
+			List<String> command = new ArrayList<>(List.of("python3", "-I", "-X", "utf8",
+				SCRIPT.toString(), mode, report.toString(), baseline.toString()));
+			command.addAll(List.of(more));
+			ProcessBuilder builder = new ProcessBuilder(command).redirectOutput(stdout.toFile())
+				.redirectError(stderr.toFile());
+			builder.environment().remove(SUMMARY);
+			if (summary != null)
+			{
+				builder.environment().put(SUMMARY, summary.toString());
+			}
+			Process process = builder.start();
 			if (!process.waitFor(60, TimeUnit.SECONDS))
 			{
 				process.destroyForcibly();
@@ -163,6 +192,20 @@ class ConformanceWithTheScriptTest
 	}
 
 	/**
+	 * check with a strictness given to both: the script takes its name after the file, the core the
+	 * constant
+	 */
+	Done sameCheck(int exitCode, Path report, Path baseline, Strictness strictness)
+	{
+		Run script = script("check", report, baseline, strictness.name().toLowerCase(Locale.ROOT));
+		assertEquals(exitCode, script.exitCode(),
+			() -> "the script printed <" + script.stdout() + "> and <" + script.stderr() + ">");
+		Done core = Scripted.check(report, baseline, strictness);
+		assertTheSame(script, core);
+		return core;
+	}
+
+	/**
 	 * update by the script, which has to end with the given exit code, and then by the core, both
 	 * into the same place: what the script wrote is taken away again before the core writes
 	 */
@@ -179,6 +222,51 @@ class ConformanceWithTheScriptTest
 		assertArrayEquals(byScript, bytesOf(target), () -> "the script wrote <" + text(byScript)
 			+ ">, the core <" + text(bytesOf(target)) + ">");
 		return core;
+	}
+
+	/**
+	 * check by the script and by the core, each with a job summary of its own (#75): the same exit
+	 * code, the same lines, and the same bytes in the summary, which is returned, null where
+	 * neither wrote one
+	 */
+	String sameSummaryOfCheck(int exitCode, Path report, Path baseline, Strictness strictness)
+	{
+		Path byScript = directory.resolve("summary-by-the-script.md");
+		Path byCore = directory.resolve("summary-by-the-core.md");
+		Run script = script(byScript, "check", report, baseline,
+			strictness.name().toLowerCase(Locale.ROOT));
+		assertEquals(exitCode, script.exitCode(),
+			() -> "the script printed <" + script.stdout() + "> and <" + script.stderr() + ">");
+		Done core = Scripted.check(report, baseline, strictness, byCore);
+		assertTheSame(script, core);
+		return sameSummary(byScript, byCore);
+	}
+
+	/** update by both into the same place, each with a job summary of its own */
+	String sameSummaryOfUpdate(int exitCode, Path report, Path target)
+	{
+		Path byScript = directory.resolve("summary-by-the-script.md");
+		Path byCore = directory.resolve("summary-by-the-core.md");
+		byte[] before = bytesOf(target);
+		Run script = script(byScript, "update", report, target);
+		assertEquals(exitCode, script.exitCode(),
+			() -> "the script printed <" + script.stdout() + "> and <" + script.stderr() + ">");
+		restore(target, before);
+		Done core = Scripted.update(report, target, byCore);
+		assertTheSame(script, core);
+		return sameSummary(byScript, byCore);
+	}
+
+	/** The same bytes in both summaries, or no summary at all; both are taken away again */
+	static String sameSummary(Path byScript, Path byCore)
+	{
+		byte[] ofTheScript = bytesOf(byScript);
+		byte[] ofTheCore = bytesOf(byCore);
+		restore(byScript, null);
+		restore(byCore, null);
+		assertArrayEquals(ofTheScript, ofTheCore, () -> "the script wrote <" + text(ofTheScript)
+			+ ">, the core <" + text(ofTheCore) + ">");
+		return ofTheScript == null ? null : text(ofTheScript);
 	}
 
 	/** The bytes of a file, or null where there is none */
@@ -297,6 +385,26 @@ class ConformanceWithTheScriptTest
 		int exitCode)
 	{
 		sameCheck(exitCode, fixture(report), fixture(baseline));
+	}
+
+	/**
+	 * The same pairs with lenient: only a mutant that is no longer detected fails. In 1.2.1 the
+	 * script and the core printed different summaries for a failing lenient check, which no test
+	 * compared (#72)
+	 */
+	@ParameterizedTest
+	@CsvSource({ "all-detected.xml, all-detected.baseline.txt, 0",
+			"all-detected.xml, new-tested-code.baseline.txt, 0",
+			"test-class-deleted.xml, all-detected.baseline.txt, 1",
+			"test-class-deleted.xml, new-tested-code.baseline.txt, 1",
+			"test-weakened.xml, all-detected.baseline.txt, 1",
+			"test-weakened.xml, new-tested-code.baseline.txt, 1",
+			"new-tested-code.xml, all-detected.baseline.txt, 0",
+			"new-tested-code.xml, new-tested-code.baseline.txt, 0",
+			"lambda-renamed.xml, lambda-renamed.baseline.txt, 0" })
+	void lenientCheckOfAReportAgainstAFile(String report, String baseline, int exitCode)
+	{
+		sameCheck(exitCode, fixture(report), fixture(baseline), Strictness.LENIENT);
 	}
 
 	@ParameterizedTest
@@ -746,6 +854,150 @@ class ConformanceWithTheScriptTest
 
 			assertEquals("report: 15 of 15 mutants detected (100%)\n", core.stdout());
 		}
+	}
+
+	// the job summary (#75)
+
+	static int occurrences(String text, String part)
+	{
+		return text.split(Pattern.quote(part), -1).length - 1;
+	}
+
+	/** Every pair of a report and a file of the fixtures, with the exit code strict and lenient */
+	@ParameterizedTest
+	@CsvSource({ "all-detected.xml, all-detected.baseline.txt, 0, 0",
+			"all-detected.xml, new-tested-code.baseline.txt, 1, 0",
+			"test-class-deleted.xml, all-detected.baseline.txt, 1, 1",
+			"test-class-deleted.xml, new-tested-code.baseline.txt, 1, 1",
+			"test-weakened.xml, all-detected.baseline.txt, 1, 1",
+			"test-weakened.xml, new-tested-code.baseline.txt, 1, 1",
+			"new-tested-code.xml, all-detected.baseline.txt, 1, 0",
+			"new-tested-code.xml, new-tested-code.baseline.txt, 0, 0",
+			"lambda-renamed.xml, lambda-renamed.baseline.txt, 1, 0",
+			"pipe-chars.xml, pipe-chars.baseline.txt, 0, 0",
+			"pipe-chars.xml, all-detected.baseline.txt, 1, 0",
+			"duplicate.xml, duplicate.baseline.txt, 0, 0" })
+	void theJobSummaryOfACheck(String report, String baseline, int strict, int lenient)
+	{
+		String ofStrict = sameSummaryOfCheck(strict, fixture(report), fixture(baseline),
+			Strictness.STRICT);
+		String ofLenient = sameSummaryOfCheck(lenient, fixture(report), fixture(baseline),
+			Strictness.LENIENT);
+
+		assertTrue(ofStrict.startsWith("### Mutation ratchet: check, strict\n\n"), ofStrict);
+		assertTrue(ofLenient.startsWith("### Mutation ratchet: check, lenient\n\n"), ofLenient);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "all-detected.xml", "test-weakened.xml", "new-tested-code.xml",
+			"pipe-chars.xml", "duplicate.xml" })
+	void theJobSummaryOfAnUpdate(String report)
+	{
+		String summary = sameSummaryOfUpdate(0, fixture(report), target());
+
+		assertTrue(summary.startsWith("### Mutation ratchet: update\n\n"), summary);
+	}
+
+	@Test
+	void theCellsOfTheJobSummary()
+	{
+		Path report = file("report.xml",
+			document(mutation(true, "org.example.Quote", "limit", "a.M", "a `b` c"),
+				mutation(true, "org.example.Quote", "m", "a.M", "`one` and ``two``"),
+				mutation(true, "org.example.Quote", "n", "a.M", "ends with a backtick`"),
+				mutation(true, "", "limit", "a.M", "negated conditional"),
+				mutation(true, "org.example.Pipe", "limit", "a.M", "a | b || c \\| d"),
+				mutation(false, "org.example.Quote", "o", "a.M", "")));
+		Path baseline = file("mutation-baseline.txt", "no fields at all\nonly | two\n"
+			+ "org.example.Quote | o | M |\na|b|c|d|e\n  | | |  \n");
+
+		String summary = sameSummaryOfCheck(1, report, baseline, Strictness.STRICT);
+
+		assertTrue(summary.contains(" | ``a `b` c`` |\n"), summary);
+		assertTrue(summary.contains(" | ``` `one` and ``two`` ``` |\n"), summary);
+		assertTrue(summary.contains(" | `` ends with a backtick` `` |\n"), summary);
+		assertTrue(summary.contains(" | `a \\| b \\|\\| c \\\\| d` |\n"), summary);
+	}
+
+	@Test
+	void whiteSpaceAroundTheFieldsOfALineOfTheFileInTheJobSummary()
+	{
+		StringBuilder lines = new StringBuilder();
+		for (int codePoint : IN_A_FILE)
+		{
+			String it = new String(Character.toChars(codePoint));
+			lines.append(it).append("org.example.C").append(Integer.toHexString(codePoint))
+				.append(it).append(" |").append(it).append('m').append(it).append("| M ").append(it)
+				.append('|').append(it).append('d').append(it).append('\n');
+		}
+
+		sameSummaryOfCheck(1, file("report.xml", document(detected("org.example.A"))),
+			file("mutation-baseline.txt", lines.toString()), Strictness.STRICT);
+	}
+
+	@Test
+	void everyCharacterOfTheBasicPlaneInACellOfTheJobSummary()
+	{
+		StringBuilder description = new StringBuilder();
+		for (int codePoint = 0; codePoint <= 0xFFFF; codePoint++)
+		{
+			if (mayStandInXml(codePoint))
+			{
+				description.append('x').append(inXml(codePoint));
+			}
+		}
+		Path report = file("report.xml",
+			document(mutation(true, "org.example.A", "m", "a.M", description.toString())));
+
+		sameSummaryOfCheck(1, report, file("mutation-baseline.txt", "# none yet\n"),
+			Strictness.STRICT);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 199, 200, 201, 450 })
+	void theTableOfTheJobSummaryEndsAfter200Rows(int count)
+	{
+		StringBuilder mutations = new StringBuilder();
+		for (int number = 0; number < count; number++)
+		{
+			mutations.append(detected(String.format(Locale.ROOT, "org.example.C%03d", number)));
+		}
+
+		String summary = sameSummaryOfCheck(1, file("report.xml", document(mutations.toString())),
+			file("mutation-baseline.txt", "# none yet\n"), Strictness.STRICT);
+
+		assertEquals(Math.min(count, 200), occurrences(summary, "| new and detected | "), summary);
+		assertEquals(count > 200,
+			summary.contains("and " + (count - 200) + " more, see the step log.\n"), summary);
+	}
+
+	@Test
+	void aJobSummaryThatCannotBeWritten() throws IOException
+	{
+		Path aDirectory = Files.createDirectory(directory.resolve("a-directory.md"));
+		Path baseline = fixture("all-detected.baseline.txt");
+
+		for (String report : List.of("all-detected.xml", "test-class-deleted.xml"))
+		{
+			Run script = script(aDirectory, "check", fixture(report), baseline);
+			Done core = Scripted.check(fixture(report), baseline, Strictness.STRICT, aDirectory);
+
+			assertTheSame(script, core);
+			assertTrue(normalise(core.stderr()).startsWith(
+				"cannot write the job summary " + normalise(aDirectory) + ": "), core.stderr());
+		}
+	}
+
+	@Test
+	void aCheckOrAnUpdateThatCannotWorkWritesNoJobSummary()
+	{
+		Path empty = file("empty.xml", document());
+
+		assertNull(sameSummaryOfCheck(2, fixture("all-detected.xml"),
+			directory.resolve("no-such-file.txt"), Strictness.STRICT));
+		assertNull(
+			sameSummaryOfCheck(2, empty, fixture("all-detected.baseline.txt"), Strictness.STRICT));
+		assertNull(sameSummaryOfUpdate(2, empty, target()));
 	}
 
 	// where the core deliberately does not follow the script

@@ -70,12 +70,14 @@ runs:
       env:
         REPORT: ${{ inputs.report }}
         BASELINE: ${{ inputs.baseline }}
+      # The job summary of the check stands above; this update is the action's own, not the
+      # user's, so it writes none.
       run: |
         set -euo pipefail
         directory="${RUNNER_TEMP}/mutation-ratchet"
         mkdir -p "${directory}"
         target="${directory}/$(basename "${BASELINE}")"
-        python3 -I "${GITHUB_ACTION_PATH}/mutation-ratchet.py" update "${REPORT}" "${target}"
+        GITHUB_STEP_SUMMARY= python3 -I "${GITHUB_ACTION_PATH}/mutation-ratchet.py" update "${REPORT}" "${target}"
         cat "${target}"
         echo "path=${target}" >> "${GITHUB_OUTPUT}"
 
@@ -103,6 +105,21 @@ runs:
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.artifact.outputs.path }}
         if-no-files-found: error
+
+    # Below the ratchet's section of the job summary: where the file is, once it is uploaded.
+    - name: Name the artifact in the job summary
+      if: steps.artifact.outputs.path != ''
+      shell: bash
+      env:
+        NAME: ${{ inputs.artifact-name }}
+        REWRITTEN: ${{ steps.rewritten.outputs.path }}
+      run: |
+        set -euo pipefail
+        if [ -n "${REWRITTEN}" ]; then
+          printf 'The file as this run would write it is in the artifact `%s` of this run: if this is the intended state, take it from there and commit it.\n\n' "${NAME}" >> "${GITHUB_STEP_SUMMARY}"
+        else
+          printf 'The written file is in the artifact `%s` of this run.\n\n' "${NAME}" >> "${GITHUB_STEP_SUMMARY}"
+        fi
 
     - name: Result
       if: steps.ratchet.outputs.exit-code != '0'

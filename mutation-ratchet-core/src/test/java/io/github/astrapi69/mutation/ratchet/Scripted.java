@@ -76,12 +76,32 @@ final class Scripted
 		return new Done(outcome, text(out), text(err));
 	}
 
+	/** check that also writes the job summary to the given file, as the script does (#75) */
+	static Done check(Path report, Path baseline, Strictness strictness, Path summary)
+	{
+		List<String> out = new ArrayList<>();
+		List<String> err = new ArrayList<>();
+		Outcome outcome = new MutationRatchet(path -> REWRITE + path, out::add, err::add,
+			strictness).withJobSummary(summary).check(report, baseline);
+		return new Done(outcome, text(out), text(err));
+	}
+
 	static Done update(Path report, Path baseline)
 	{
 		List<String> out = new ArrayList<>();
 		List<String> err = new ArrayList<>();
 		Outcome outcome = new MutationRatchet(path -> REWRITE + path, out::add, err::add)
 			.update(report, baseline);
+		return new Done(outcome, text(out), text(err));
+	}
+
+	/** update that also writes the job summary to the given file, as the script does (#75) */
+	static Done update(Path report, Path baseline, Path summary)
+	{
+		List<String> out = new ArrayList<>();
+		List<String> err = new ArrayList<>();
+		Outcome outcome = new MutationRatchet(path -> REWRITE + path, out::add, err::add)
+			.withJobSummary(summary).update(report, baseline);
 		return new Done(outcome, text(out), text(err));
 	}
 

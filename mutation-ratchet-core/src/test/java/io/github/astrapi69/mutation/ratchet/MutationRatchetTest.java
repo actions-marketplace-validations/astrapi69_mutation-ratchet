@@ -30,6 +30,7 @@ import static io.github.astrapi69.mutation.ratchet.Scripted.read;
 import static io.github.astrapi69.mutation.ratchet.Scripted.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +41,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -678,6 +680,155 @@ class MutationRatchetTest
 			read(baseline));
 	}
 
+	// the job summary (#75): the script's tests of it are in tests/test_job_summary.py, and the
+	// conformance tests hold the two summaries against each other
+
+	Path summary()
+	{
+		return directory.resolve("step-summary.md");
+	}
+
+	@Test
+	void aCheckWithoutADifferenceWritesOneLineToTheJobSummary()
+	{
+		Done done = Scripted.check(fixture("all-detected.xml"), baseline, Strictness.STRICT,
+			summary());
+
+		assertEquals(Outcome.OK, done.outcome());
+		assertEquals("### Mutation ratchet: check, strict\n\n"
+			+ "15 of 15 mutants detected (100%). No difference: the detected mutants of the report "
+			+ "are the lines of `mutation-baseline.txt`.\n\n", read(summary()));
+	}
+
+	@Test
+	void aFailedCheckWritesATableOfTheChangedMutantsToTheJobSummary()
+	{
+		Done done = Scripted.check(fixture("test-class-deleted.xml"), baseline, Strictness.STRICT,
+			summary());
+
+		assertEquals(Outcome.DIFFERENT, done.outcome());
+		assertEquals("### Mutation ratchet: check, strict\n\n"
+			+ "13 of 15 mutants detected (87%). 2 no longer detected, 0 gone from the report, "
+			+ "0 new and detected.\n\n" + "| Change | Class | Method | Mutator | Description |\n"
+			+ "| --- | --- | --- | --- | --- |\n"
+			+ "| no longer detected | `io.github.astrapi69.mutantenjagd.PriceCalculator` | `total` | "
+			+ "`MathMutator` | `Replaced integer multiplication with division` |\n"
+			+ "| no longer detected | `io.github.astrapi69.mutantenjagd.PriceCalculator` | `total` | "
+			+ "`PrimitiveReturnsMutator` | `replaced int return with 0 for "
+			+ "io/github/astrapi69/mutantenjagd/PriceCalculator::total` |\n\n"
+			+ "If this is the intended state, rewrite the file and commit it: "
+			+ "`mutation-ratchet.py update <mutations.xml> " + baseline + "`.\n\n",
+			read(summary()));
+	}
+
+	@Test
+	void aLenientCheckMarksTheRowsThatDoNotFailItAsInformation()
+	{
+		Done done = Scripted.check(fixture("new-tested-code.xml"), baseline, Strictness.LENIENT,
+			summary());
+
+		assertEquals(Outcome.OK, done.outcome());
+		assertContains("### Mutation ratchet: check, lenient\n\n", read(summary()));
+		assertContains("3 new and detected; only no longer detected fails the check.\n\n",
+			read(summary()));
+		assertEquals(3, count(read(summary()), "| new and detected (information) | "));
+	}
+
+	@Test
+	void updateWritesOneLineWithTheNumberOfLinesWrittenToTheJobSummary()
+	{
+		Done done = Scripted.update(fixture("new-tested-code.xml"), baseline, summary());
+
+		assertEquals(Outcome.OK, done.outcome());
+		assertEquals("### Mutation ratchet: update\n\n18 of 18 mutants detected (100%). "
+			+ "`mutation-baseline.txt` written with 18 detected mutants.\n\n", read(summary()));
+	}
+
+	@Test
+	void theJobSummaryIsAppendedToWhatTheFileHolds()
+	{
+		write(summary(), "## Before\n\n");
+
+		Scripted.check(fixture("all-detected.xml"), baseline, Strictness.STRICT, summary());
+		Scripted.update(fixture("all-detected.xml"), baseline, summary());
+
+		assertTrue(read(summary()).startsWith(
+			"## Before\n\n### Mutation ratchet: check, strict\n\n15 of 15 "), read(summary()));
+		assertTrue(
+			read(summary()).endsWith(".\n\n### Mutation ratchet: update\n\n15 of 15 mutants "
+				+ "detected (100%). `mutation-baseline.txt` written with 15 detected mutants.\n\n"),
+			read(summary()));
+	}
+
+	@Test
+	void aJobSummaryThatCannotBeWrittenLeavesTheOutcomeAndTheLogAsTheyAre()
+	{
+		Done clean = Scripted.check(fixture("all-detected.xml"), baseline, Strictness.STRICT,
+			directory);
+		Done failed = Scripted.check(fixture("test-class-deleted.xml"), baseline, Strictness.STRICT,
+			directory);
+
+		assertEquals(Outcome.OK, clean.outcome());
+		assertEquals(Outcome.DIFFERENT, failed.outcome());
+		for (Done done : List.of(clean, failed))
+		{
+			assertTrue(done.stderr().startsWith("cannot write the job summary " + directory + ": "),
+				done.stderr());
+			assertEquals(1, count(done.stderr(), "\n"), done.stderr());
+		}
+		assertEquals(check(fixture("all-detected.xml")).stdout(), clean.stdout());
+		assertEquals(check(fixture("test-class-deleted.xml")).stdout(), failed.stdout());
+	}
+
+	@Test
+	void aCheckThatCannotWorkWritesNoJobSummary()
+	{
+		Done done = Scripted.check(fixture("all-detected.xml"), directory.resolve("missing.txt"),
+			Strictness.STRICT, summary());
+
+		assertEquals(Outcome.CANNOT_WORK, done.outcome());
+		assertFalse(Files.exists(summary()));
+	}
+
+	@Test
+	void withJobSummaryLeavesTheRatchetItIsCalledOnWithoutOne()
+	{
+		MutationRatchet ratchet = new MutationRatchet(path -> path, line -> {
+		}, line -> {
+		});
+
+		MutationRatchet withSummary = ratchet.withJobSummary(summary());
+		ratchet.check(fixture("all-detected.xml"), baseline);
+
+		assertFalse(Files.exists(summary()));
+		assertEquals(Outcome.OK, withSummary.check(fixture("all-detected.xml"), baseline));
+		assertTrue(Files.exists(summary()));
+	}
+
+	@Test
+	void withJobSummaryFromTakesTheFileThatGitHubActionsNames()
+	{
+		MutationRatchet ratchet = new MutationRatchet(path -> path, line -> {
+		}, line -> {
+		}).withJobSummaryFrom(Map.of("GITHUB_STEP_SUMMARY", summary().toString(), "OTHER", "x"));
+
+		ratchet.check(fixture("all-detected.xml"), baseline);
+
+		assertTrue(read(summary()).startsWith("### Mutation ratchet: check, strict\n\n"),
+			read(summary()));
+	}
+
+	@Test
+	void withJobSummaryFromWritesNoneWithoutTheVariableOrWithAnEmptyOne()
+	{
+		MutationRatchet ratchet = new MutationRatchet(path -> path, line -> {
+		}, line -> {
+		});
+
+		assertSame(ratchet, ratchet.withJobSummaryFrom(Map.of()));
+		assertSame(ratchet, ratchet.withJobSummaryFrom(Map.of("GITHUB_STEP_SUMMARY", "")));
+	}
+
 	// what a caller has to give
 
 	@Test
@@ -691,6 +842,17 @@ class MutationRatchetTest
 			}));
 		assertThrows(NullPointerException.class, () -> new MutationRatchet(path -> path, line -> {
 		}, null));
+	}
+
+	@Test
+	void theJobSummaryNeedsAPath()
+	{
+		MutationRatchet ratchet = new MutationRatchet(path -> path, line -> {
+		}, line -> {
+		});
+
+		assertThrows(NullPointerException.class, () -> ratchet.withJobSummary(null));
+		assertThrows(NullPointerException.class, () -> ratchet.withJobSummaryFrom(null));
 	}
 
 	@Test

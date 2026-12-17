@@ -108,8 +108,14 @@ public abstract class MutationRatchetMojo extends AbstractMojo
 		Strictness strictnessLevel = Strictness
 			.valueOf(strictness.toUpperCase(java.util.Locale.ROOT));
 		Outcome outcome = call(
-			new MutationRatchet(path -> REWRITE_CALL, printed::add, failed::add, strictnessLevel),
+			new MutationRatchet(path -> REWRITE_CALL, printed::add, failed::add, strictnessLevel)
+				.withJobSummaryFrom(System.getenv()),
 			reportPath, baselinePath);
+		if (outcome != Outcome.CANNOT_WORK)
+		{
+			// a job summary of GitHub Actions that could not be written, which changes nothing else
+			failed.forEach(line -> getLog().warn(line));
+		}
 		if (outcome == Outcome.DIFFERENT)
 		{
 			printed.forEach(line -> getLog().error(line));
