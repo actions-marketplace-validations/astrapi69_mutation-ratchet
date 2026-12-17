@@ -180,7 +180,9 @@ class JobSummaryTest(unittest.TestCase):
         self.assertNotIn("org.example.C200", capped)
 
     def test_a_check_appends_to_what_the_file_holds(self):
-        self.write("step-summary.md", "## Before\n\n")
+        # with line feeds on every platform, as the script appends them
+        with open(self.summary, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("## Before\n\n")
 
         self.check(fixture("all-detected.xml"))
 
