@@ -436,6 +436,35 @@ or `./gradlew mutationRatchetUpdate` (in a subproject with its path, as `./gradl
 When the difference is intended, take the file from the artifact of the failed run (or run `update`) and commit it.
 The file does not make a loss impossible; it makes it visible where someone looks anyway.
 
+### The job summary
+
+In GitHub Actions the action also writes the result to the job summary, the page of the run, so that whoever reads a
+red run does not have to search the log for it: the counts and a table of the changed mutants, the rows of the log in
+the same order, at most 200 (the log holds the rest). With `strictness: lenient` the rows that do not fail the check
+are marked `(information)`. For the run above:
+
+```markdown
+### Mutation ratchet: check, strict
+
+13 of 15 mutants detected (87%). 2 no longer detected, 0 gone from the report, 0 new and detected.
+
+| Change | Class | Method | Mutator | Description |
+| --- | --- | --- | --- | --- |
+| no longer detected | `io.github.astrapi69.mutantenjagd.PriceCalculator` | `total` | `MathMutator` | `Replaced integer multiplication with division` |
+| no longer detected | `io.github.astrapi69.mutantenjagd.PriceCalculator` | `total` | `PrimitiveReturnsMutator` | `replaced int return with 0 for io/github/astrapi69/mutantenjagd/PriceCalculator::total` |
+
+If this is the intended state, rewrite the file and commit it: `mutation-ratchet.py update <mutations.xml> tests/fixtures/all-detected.baseline.txt`.
+```
+
+Below it the action names the artifact that holds the file. A check without a difference writes one line, `update` one
+line with the number of lines it wrote. Every cell is a code span, so that GitHub shows a class or a description as it
+is, without turning a part of it into a mention, a link or math.
+
+The script writes the section whenever the variable `GITHUB_STEP_SUMMARY` names a file, which GitHub Actions sets for
+every step; elsewhere, in a local run or another CI, nothing changes. A summary that cannot be written is said on
+standard error and changes neither the exit code nor the log. The Java library writes the same section through
+`MutationRatchet.withJobSummary(Path)`; the Maven and Gradle plugins do not pass it a file yet.
+
 One limit stays: the file holds detected mutants only. New code without a test produces mutants that were never
 detected, and the ratchet says nothing about them. That stays the job of a threshold; the ratchet complements it.
 

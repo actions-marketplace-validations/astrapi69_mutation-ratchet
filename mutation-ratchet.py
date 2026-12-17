@@ -20,6 +20,12 @@ It writes UTF-8 with a line feed after every line, on every platform.
 
 Both fail with 2 when they cannot do their work: a wrong call, a report or a file that cannot
 be read, a report without mutants.
+
+When GITHUB_STEP_SUMMARY names a file, as GitHub Actions does for every step, both append a
+short Markdown section to it, the job summary: check its counts and a table of the changed
+mutants (at most 200 rows, the log holds the rest), update the number of lines it wrote. A
+summary that cannot be written is said on standard error and changes neither the exit code nor
+the log. Without the variable nothing is written.
 """
 import os
 import re
@@ -46,11 +52,66 @@ LAMBDA_NUMBER = re.compile(r"(lambda\$[^ |]*?)\$[0-9]+(?![0-9A-Za-z_$])")
 LAMBDA_HINT = ("ratchet: %d new and detected differ from a line of the file only in a lambda's number; "
                "javac renumbers lambdas when one is inserted or removed before others, or when javac "
                "moves from 23 to 24; see which lambdas were renamed before you rewrite the file")
+# The rows of the table in the job summary; GitHub takes at most 1 MiB of summary per step (#75)
+SUMMARY_ROWS = 200
 
 
 def stop(message):
     print(message, file=sys.stderr)
     sys.exit(2)
+
+
+def span(text):
+    """The text as a Markdown code span, which GitHub renders as it is: no mention, emoji, link or
+    math. The fence is one backtick longer than the longest run of backticks in the text, with a
+    space inside it where the text starts or ends with a backtick. No text is no span."""
+    if not text:
+        return ""
+    fence = "`" * (max((len(run) for run in re.findall("`+", text)), default=0) + 1)
+    pad = " " if text[0] == "`" or text[-1] == "`" else ""
+    return fence + pad + text + pad + fence
+
+
+def cell(text):
+    """The text as a cell of a table: a code span with every pipe escaped, as GFM tables need it."""
+    return span(text.replace("|", "\\|"))
+
+
+def fields(line):
+    """The four fields of a mutant line, class, method, mutator and description; a pipe in the
+    description stays in it, and a line with fewer fields gets empty ones."""
+    parts = [part.strip() for part in line.split("|", 3)]
+    return parts + [""] * (4 - len(parts))
+
+
+def summarise(text):
+    """Appends the text to the job summary of the step, when GitHub Actions names its file."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    except OSError as error:
+        print("cannot write the job summary %s: %s" % (path, error), file=sys.stderr)
+
+
+def check_summary(strictness, counted, counts, pairs, rows, path):
+    """The job summary of a check with a difference: rows are (change, line) in the order of the log."""
+    lenient = strictness == "lenient"
+    text = "### Mutation ratchet: check, %s\n\n%s. %s%s.\n\n" % (
+        strictness, counted, counts, "; only no longer detected fails the check" if lenient else "")
+    if pairs:
+        text += (LAMBDA_HINT % pairs)[len("ratchet: "):] + ".\n\n"
+    text += "| Change | Class | Method | Mutator | Description |\n| --- | --- | --- | --- | --- |\n"
+    for change, line in rows[:SUMMARY_ROWS]:
+        if lenient and change != "no longer detected":
+            change += " (information)"
+        text += "| %s | %s |\n" % (change, " | ".join(cell(field) for field in fields(line)))
+    if len(rows) > SUMMARY_ROWS:
+        text += "\nand %d more, see the step log.\n" % (len(rows) - SUMMARY_ROWS)
+    text += "\nIf this is the intended state, rewrite the file and commit it: %s.\n\n" % span(REWRITE % path)
+    return text
 
 
 def mutant_line(mutation):
@@ -67,7 +128,8 @@ def mutant_line(mutation):
 
 
 def load_report(path):
-    """Returns two counters of mutant lines: every mutant of the report, and the detected ones."""
+    """Returns two counters of mutant lines, every mutant of the report and the detected ones, and
+    the words that count them: "<found> of <total> mutants detected (<percent>%)"."""
     try:
         mutations = ET.parse(path).getroot().findall("mutation")
     except (OSError, ET.ParseError, LookupError, ValueError) as error:
@@ -81,8 +143,9 @@ def load_report(path):
     if not every:
         stop("the report %s holds no mutants: nothing to compare" % path)
     total, found = sum(every.values()), sum(detected.values())
-    print("report: %d of %d mutants detected (%d%%)" % (found, total, round(100 * found / total)))
-    return every, detected
+    counted = "%d of %d mutants detected (%d%%)" % (found, total, round(100 * found / total))
+    print("report: " + counted)
+    return every, detected, counted
 
 
 def load_baseline(path):
@@ -109,7 +172,7 @@ def renumbered(of_the_file, new):
 
 
 def check(report, path, strictness="strict"):
-    every, detected = load_report(report)
+    every, detected, counted = load_report(report)
     baseline = load_baseline(path)
     name = os.path.basename(path)
     print("%s: %d detected mutants" % (name, sum(baseline.values())))
@@ -126,6 +189,8 @@ def check(report, path, strictness="strict"):
             print("%s: %s" % (label, line))
     if not (lost or gone or new):
         print("ratchet: the detected mutants of the report are the lines of %s" % name)
+        summarise("### Mutation ratchet: check, %s\n\n%s. No difference: the detected mutants of the report "
+                  "are the lines of %s.\n\n" % (strictness, counted, span(name)))
         return 0
     counts = "%d no longer detected, %d gone from the report, %d new and detected" % (len(lost), len(gone), len(new))
     if strictness == "lenient":
@@ -136,13 +201,16 @@ def check(report, path, strictness="strict"):
     if pairs:
         print(LAMBDA_HINT % pairs)
     print("ratchet: if this is the intended state, rewrite the file and commit it: %s" % (REWRITE % path))
+    rows = ([("no longer detected", line) for line in lost] + [("gone from the report", line) for line in gone]
+            + [("new and detected", line) for line in new])
+    summarise(check_summary(strictness, counted, counts, pairs, rows, path))
     if strictness == "lenient" and not lost:
         return 0
     return 1
 
 
 def update(report, path):
-    _, detected = load_report(report)
+    _, detected, counted = load_report(report)
     lines = sorted(detected.elements())
     by_class = {}
     for line in lines:
@@ -159,6 +227,8 @@ def update(report, path):
     except OSError as error:
         stop("cannot write the baseline file %s: %s" % (path, error))
     print("%s: written with %d detected mutants" % (os.path.basename(path), len(lines)))
+    summarise("### Mutation ratchet: update\n\n%s. %s written with %d detected mutants.\n\n"
+              % (counted, span(os.path.basename(path)), len(lines)))
     return 0
 
 
