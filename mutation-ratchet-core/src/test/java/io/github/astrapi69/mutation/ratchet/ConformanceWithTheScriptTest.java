@@ -40,7 +40,9 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -91,15 +93,18 @@ class ConformanceWithTheScriptTest
 	record Run(int exitCode, String stdout, String stderr) {
 	}
 
-	Run script(String mode, Path report, Path baseline)
+	/** A run of the script; what follows the file, such as the strictness, comes after it */
+	Run script(String mode, Path report, Path baseline, String... more)
 	{
 		try
 		{
 			Path stdout = Files.createTempFile(directory, "stdout", ".txt");
 			Path stderr = Files.createTempFile(directory, "stderr", ".txt");
-			Process process = new ProcessBuilder("python3", "-I", "-X", "utf8", SCRIPT.toString(),
-				mode, report.toString(), baseline.toString()).redirectOutput(stdout.toFile())
-					.redirectError(stderr.toFile()).start();
+			List<String> command = new ArrayList<>(List.of("python3", "-I", "-X", "utf8",
+				SCRIPT.toString(), mode, report.toString(), baseline.toString()));
+			command.addAll(List.of(more));
+			Process process = new ProcessBuilder(command).redirectOutput(stdout.toFile())
+				.redirectError(stderr.toFile()).start();
 			if (!process.waitFor(60, TimeUnit.SECONDS))
 			{
 				process.destroyForcibly();
@@ -158,6 +163,20 @@ class ConformanceWithTheScriptTest
 		assertEquals(exitCode, script.exitCode(),
 			() -> "the script printed <" + script.stdout() + "> and <" + script.stderr() + ">");
 		Done core = Scripted.check(report, baseline);
+		assertTheSame(script, core);
+		return core;
+	}
+
+	/**
+	 * check with a strictness given to both: the script takes its name after the file, the core the
+	 * constant
+	 */
+	Done sameCheck(int exitCode, Path report, Path baseline, Strictness strictness)
+	{
+		Run script = script("check", report, baseline, strictness.name().toLowerCase(Locale.ROOT));
+		assertEquals(exitCode, script.exitCode(),
+			() -> "the script printed <" + script.stdout() + "> and <" + script.stderr() + ">");
+		Done core = Scripted.check(report, baseline, strictness);
 		assertTheSame(script, core);
 		return core;
 	}
@@ -297,6 +316,26 @@ class ConformanceWithTheScriptTest
 		int exitCode)
 	{
 		sameCheck(exitCode, fixture(report), fixture(baseline));
+	}
+
+	/**
+	 * The same pairs with lenient: only a mutant that is no longer detected fails. In 1.2.1 the
+	 * script and the core printed different summaries for a failing lenient check, which no test
+	 * compared (#72)
+	 */
+	@ParameterizedTest
+	@CsvSource({ "all-detected.xml, all-detected.baseline.txt, 0",
+			"all-detected.xml, new-tested-code.baseline.txt, 0",
+			"test-class-deleted.xml, all-detected.baseline.txt, 1",
+			"test-class-deleted.xml, new-tested-code.baseline.txt, 1",
+			"test-weakened.xml, all-detected.baseline.txt, 1",
+			"test-weakened.xml, new-tested-code.baseline.txt, 1",
+			"new-tested-code.xml, all-detected.baseline.txt, 0",
+			"new-tested-code.xml, new-tested-code.baseline.txt, 0",
+			"lambda-renamed.xml, lambda-renamed.baseline.txt, 0" })
+	void lenientCheckOfAReportAgainstAFile(String report, String baseline, int exitCode)
+	{
+		sameCheck(exitCode, fixture(report), fixture(baseline), Strictness.LENIENT);
 	}
 
 	@ParameterizedTest
